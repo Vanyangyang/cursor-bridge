@@ -3,7 +3,8 @@ import { existsSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const DEFAULT_TOOL_TIMEOUT_MS = 15 * 60 * 1000;
+// fork: 4 小时外层工具超时（上游 15 分钟）
+const DEFAULT_TOOL_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 
 function stringEnvironment(extra = {}) {
   return Object.fromEntries(

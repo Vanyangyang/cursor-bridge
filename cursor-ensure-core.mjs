@@ -212,7 +212,8 @@ export function cdpUp(timeoutMs = 1500) {
 }
 
 const WINDSURF_CDP_PATH = /[\/\\](windsurf)[\/\\]/i;
-const CURSOR_CDP_PATH = /[\/\\]cursor[\/\\](resources|app)|cursor\.exe|vscode-app[^"]*[\/\\]cursor[\/\\]|[\/\\]cursor\.app[\/\\]contents[\/\\]resources[\/\\]app[\/\\]/i;
+// fork: Molten 窗口 URL 是 cursor-file://renderer/...，也要认成 Cursor CDP
+const CURSOR_CDP_PATH = /[\/\\]cursor[\/\\](resources|app)|cursor\.exe|vscode-app[^"]*[\/\\]cursor[\/\\]|[\/\\]cursor\.app[\/\\]contents[\/\\]resources[\/\\]app[\/\\]|cursor-file:\/\/renderer\//i;
 
 export function cdpListIsCursor(payload) {
   const d = typeof payload === 'string'
@@ -700,7 +701,11 @@ export function targetTitleMatchesProject(title, projectPath) {
 
 export function isAgentsWindowTitle(title) {
   const normalized = String(title || '').trim().toLowerCase();
-  return normalized === 'cursor agents' || normalized.startsWith('cursor agents - ');
+  if (normalized === 'cursor agents' || normalized.startsWith('cursor agents - ')) return true;
+  // fork: Grok Build 变体的玻璃窗口（Grok Build Agents）与 Molten 新窗口（Grok Build）
+  return normalized === 'grok build agents'
+    || normalized.startsWith('grok build agents - ')
+    || normalized === 'grok build';
 }
 
 export function targetCanServeProject(title, projectPath) {

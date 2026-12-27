@@ -446,6 +446,7 @@ function classifyChatPanelDiagnostic(snapshot = {}) {
     pageTitle: snapshot.pageTitle ? String(snapshot.pageTitle) : null,
     probeError: snapshot.probeError ? String(snapshot.probeError) : null,
     inputStateChanged: snapshot.inputStateChanged === true,
+    toastAutoDismissed: snapshot.toastAutoDismissed === true,
   };
   let state = 'composer_input_unavailable';
   let needsAction = 'open_new_chat';
@@ -494,11 +495,18 @@ function createChatPanelUnavailableError(snapshot) {
   error.uiDiagnostic = uiDiagnostic;
   return error;
 }
+// fork: 右上角 VS Code 通知 toast（"Message copied to clipboard"）带 role="dialog"，会被弹窗检测误判。
+const CLIPBOARD_TOAST_FALSE_MODAL_MARKER = 'Message copied to clipboard';
+function isClipboardToastFalseModal(snapshot = {}) {
+  if (snapshot.modalVisible !== true) return false;
+  const modalLabel = snapshot.modalLabel ? String(snapshot.modalLabel) : '';
+  return modalLabel.includes(CLIPBOARD_TOAST_FALSE_MODAL_MARKER);
+}
 const EXPR_PREPARE_INPUT = `(function(){${INPUT_PICKER_BODY}const inp=pickInput();if(!inp)return 'NO_INPUT';inp.focus();try{const s=getSelection();const r=document.createRange();r.selectNodeContents(inp);s.removeAllRanges();s.addRange(r);}catch(e){}return 'READY';})()`;
 const SEND_PICKER_BODY = `
-  const composerSelector='.composer-bar,.ui-prompt-input,.agent-prompt-input-root';
+  const composerSelector='.composer-bar,.ui-prompt-input,.agent-prompt-input-root,[data-composer-box]';
   const composer=input&&(input.closest(composerSelector)||input.parentElement);
-  const sendButtons=composer?[...composer.querySelectorAll('button.ui-prompt-input-submit-button[data-state="send"],button.ui-prompt-input-submit-button[aria-label="Send message"],button[aria-label="Send"],.send-with-mode .anysphere-icon-button')]
+  const sendButtons=composer?[...composer.querySelectorAll('button.ui-prompt-input-submit-button[data-state="send"],button.ui-prompt-input-submit-button[aria-label="Send message"],button[aria-label="Send"],.send-with-mode .anysphere-icon-button,button[data-perf-id="glass-composer-send"]')]
     .filter(button=>button.offsetParent!==null&&!button.disabled
       &&button.getAttribute('aria-disabled')!=='true'&&button.getAttribute('data-disabled')!=='true'
       &&!button.classList.contains('disabled')&&getComputedStyle(button).pointerEvents!=='none'
@@ -507,12 +515,13 @@ const SEND_PICKER_BODY = `
 // 生成中/完成信号：stop 钮数量 + 当前会话中最后一个真实消息 markdown。
 // 排除模型选择器里的 markdown，避免短回复被 "Cursor Grok ..." 等模型标签盖过。
 const EXPR_SNAP = `(function(){
-  const md=[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')]
-    .filter(e=>e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]'));
+  const isMolten=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const md=(isMolten?[...document.querySelectorAll('[data-testid="transcript"] [data-react-transcript-row-kind="assistantMarkdown"]')]:[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')])
+    .filter(e=>isMolten?true:(e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]')));
   const texts=md.map(m=>(m.innerText||'').trim()).filter(Boolean);
   const last=texts[texts.length-1]||'';
   let hash=0; for(let i=0;i<last.length;i++)hash=((hash<<5)-hash+last.charCodeAt(i))|0;
-  const stop=[...document.querySelectorAll('[class*=codicon-stop],[class*=debug-stop],[aria-label*=Stop],[aria-label*=stop],[aria-label*=Cancel],[title*=Stop]')].filter(e=>e.offsetParent!==null).length;
+  const stop=(isMolten?[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')]:[...document.querySelectorAll('[class*=codicon-stop],[class*=debug-stop],[aria-label*=Stop],[aria-label*=stop],[aria-label*=Cancel],[title*=Stop]')]).filter(e=>e.offsetParent!==null).length;
   ${INPUT_PICKER_BODY}
   const input=pickInput();
   const inputText=String(input&&(input.innerText||input.textContent)||'').trim();
@@ -528,8 +537,9 @@ const EXPR_CLICK_SEND = `(function(){${INPUT_PICKER_BODY}
 })()`;
 // 抓答案：最后一个可见且不属于模型选择器的 markdown；短回复同样有效。
 const EXPR_EXTRACT = `(function(){
-  const md=[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')]
-    .filter(e=>e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]'));
+  const isMolten=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const md=(isMolten?[...document.querySelectorAll('[data-testid="transcript"] [data-react-transcript-row-kind="assistantMarkdown"]')]:[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')])
+    .filter(e=>isMolten?true:(e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]')));
   const texts=md.map(m=>(m.innerText||'').trim()).filter(Boolean);
   return texts[texts.length-1]||'';
 })()`;
@@ -580,10 +590,43 @@ const STOP_COMPOSER_BODY = `
   };
 `;
 
+const MOLTEN_SIDEBAR_PROPS_BODY = `
+  const findMoltenSidebarProps=()=>{
+    const scan=el=>{
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      if(!key)return null;
+      let f=el[key];
+      for(let i=0;f&&i<80;i++,f=f.return){
+        const p=f.memoizedProps;
+        if(p&&Array.isArray(p.sections)&&'activeId' in p)return p;
+      }
+      return null;
+    };
+    for(const el of document.querySelectorAll('[data-sidebar-root],[data-sidebar-section],[data-sidebar-item-key]')){
+      const found=scan(el);if(found)return found;
+    }
+    for(const el of document.querySelectorAll('*')){
+      const found=scan(el);if(found)return found;
+    }
+    return null;
+  };`;
+
 function exprClickSelectedAgentStop(agentId) {
   const expected = JSON.stringify(String(agentId));
   return `(function(){
     ${REACT_ADAPTER_BODY}
+    ${MOLTEN_SIDEBAR_PROPS_BODY}
+    const moltenSidebar=findMoltenSidebarProps();
+    if(moltenSidebar){
+      const expectedRaw=String(${expected}).replace(/^local:/,'');
+      const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+      if(activeRaw!==expectedRaw)return JSON.stringify({clicked:false,state:'selected_agent_mismatch',selectedId:activeRaw?('local:'+activeRaw):null,selectedCount:1});
+      const stopButtons=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(b=>b.offsetParent!==null&&!b.disabled);
+      if(!stopButtons.length)return JSON.stringify({clicked:false,state:'composer_not_generating',selectedId:'local:'+activeRaw,status:'idle'});
+      if(stopButtons.length!==1)return JSON.stringify({clicked:false,state:'ambiguous_stop_controls',selectedId:'local:'+activeRaw,count:stopButtons.length});
+      stopButtons[0].click();
+      return JSON.stringify({clicked:true,state:'clicked',selectedId:'local:'+activeRaw,composerId:expectedRaw,control:'stop_generation'});
+    }
     const adapter=a;
     if(!adapter)return JSON.stringify({clicked:false,state:'adapter_unavailable'});
     const entries=adapter.entries();
@@ -621,6 +664,18 @@ function exprClickBoundComposerStop(agentId) {
   const expected = JSON.stringify(String(agentId));
   return `(function(){
     ${STOP_COMPOSER_BODY}
+    ${MOLTEN_SIDEBAR_PROPS_BODY}
+    const moltenSidebar=findMoltenSidebarProps();
+    if(moltenSidebar){
+      const expectedRaw=String(${expected}).replace(/^local:/,'');
+      const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+      if(activeRaw!==expectedRaw)return JSON.stringify({clicked:false,state:'composer_identity_mismatch',count:1});
+      const stopButtons=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(b=>b.offsetParent!==null&&!b.disabled);
+      if(!stopButtons.length)return JSON.stringify({clicked:false,state:'composer_not_generating',status:'idle',composerId:expectedRaw});
+      if(stopButtons.length!==1)return JSON.stringify({clicked:false,state:'ambiguous_stop_controls',count:stopButtons.length,composerId:expectedRaw});
+      stopButtons[0].click();
+      return JSON.stringify({clicked:true,state:'clicked',composerId:expectedRaw,control:'stop_generation'});
+    }
     const expectedComposerId=String(${expected}).replace(/^local:/,'');
     const {modern,composers}=findStopComposers(expectedComposerId);
     if(composers.length!==1){
@@ -1039,8 +1094,56 @@ const WORKSPACE_SECTION_BODY = String.raw`
     }
     return sections;
   };
+  const moltenSidebarProps=()=>{
+    const scan=el=>{
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      if(!key)return null;
+      let f=el[key];
+      for(let i=0;f&&i<80;i++,f=f.return){
+        const p=f.memoizedProps;
+        if(p&&Array.isArray(p.sections)&&'activeId' in p)return p;
+      }
+      return null;
+    };
+    for(const el of document.querySelectorAll('[data-sidebar-root],[data-sidebar-section],[data-sidebar-item-key]')){
+      const found=scan(el);if(found)return found;
+    }
+    for(const el of document.querySelectorAll('*')){
+      const found=scan(el);if(found)return found;
+    }
+    return null;
+  };
+  const inspectWorkspaceMolten=(wanted,molten)=>{
+    const sections=(molten.sections||[]).map(section=>{
+      const rawPath=(section.folder&&section.folder.path)||(typeof section.workspace==='string'?section.workspace:'');
+      const path=normalizeWorkspacePath(rawPath);
+      const dom=[...document.querySelectorAll('[data-sidebar-section]')].find(el=>el.getAttribute('data-sidebar-section')===section.id)||null;
+      let button=null;
+      if(dom){
+        button=[...dom.querySelectorAll('button,[role=button]')].find(b=>{
+          if(b.getAttribute('data-section-toggle')!==null)return false;
+          const aria=String(b.getAttribute('aria-label')||'').trim();
+          const text=String(b.innerText||'').trim().split('\n')[0].trim();
+          return /新建智能体|New (?:Agent|Chat)/i.test(aria)||/新建智能体|New (?:Agent|Chat)/i.test(text);
+        })||null;
+      }
+      return {head:String(section.label||''),id:String(section.id||''),path,metadata:section,button};
+    });
+    const available=sections.map(s=>({title:s.head,sectionId:s.id||null,projects:[{type:'workspace',workspaceId:s.id||null,path:s.path||null,remoteAuthority:null,repoUrls:[]}]}));
+    const fail=state=>({ok:false,state,wanted,available,
+      nextStep:'In Cursor Agents Window, add or open the exact local folder '+wanted+'. Ensure it has one registered local workspace creation target, then run cursor_init with that same path.'});
+    const matches=sections.filter(s=>s.path===wanted);
+    if(!matches.length)return {diagnostic:fail(sections.length?'workspace_registration_required':'workspace_identity_unavailable')};
+    if(matches.length!==1)return {diagnostic:fail('workspace_ambiguous')};
+    const section=matches[0];
+    if(!section.button)return {diagnostic:fail('workspace_new_agent_unavailable')};
+    const source={projects:[{type:'workspace',workspaceIdentifier:{id:section.id},remoteAuthority:null,repoUrls:[]}]};
+    return {section:Object.assign({},section,{source}),diagnostic:{ok:true,state:'workspace_ready',workspace:wanted,workspaceId:section.id,sectionId:section.id,environment:'local',identitySource:'molten_sidebar_section',workspaceSelectionRequired:false,repoUrls:[]}};
+  };
   const inspectWorkspace=projectPath=>{
     const wanted=normalizeWorkspacePath(projectPath);
+    const molten=moltenSidebarProps();
+    if(molten)return inspectWorkspaceMolten(wanted,molten);
     const sections=collectWorkspaceSections();
     const available=sections.map(s=>({
       title:s.head,sectionId:s.metadata&&s.metadata.id||null,
@@ -1079,7 +1182,8 @@ function exprCreateAgentForWorkspace(projectPath) {
     ${INPUT_PICKER_BODY}
     const result=inspectWorkspace(${JSON.stringify(String(projectPath || ''))});
     if(!result.diagnostic.ok)return JSON.stringify(result.diagnostic);
-    const previousAgentIds=[...new Set(inputCandidates().flatMap(inputAgentHeaders)
+    const moltenPrev=moltenSidebarProps();
+    const previousAgentIds=moltenPrev?[...new Set((moltenPrev.sections||[]).flatMap(section=>(section.agents||[]).map(agent=>String(workspaceScalar(agent&&agent.sessionId)||'')||String(workspaceScalar(agent&&agent.id)||''))).filter(Boolean))]:[...new Set(inputCandidates().flatMap(inputAgentHeaders)
       .map(header=>String(workspaceScalar(header.id)||'')).filter(Boolean))];
     result.section.button.click();
     return JSON.stringify({...result.diagnostic,state:'workspace_agent_creation_requested',previousAgentIds});
@@ -1355,6 +1459,28 @@ function exprInspectAgentWorkspace(projectPath, options = {}) {
     const excluded=new Set((options.excludedAgentIds||[]).map(rawId));
     const fail=(state,observed=null)=>({ok:false,state,wanted,observed,
       nextStep:'Inspect task sendState before retrying. Select the exact local workspace '+${JSON.stringify(String(projectPath || ''))}+' in Cursor and retry cursor_init when no task may still be running. The Agent must expose an existing local environment for that same path; do not substitute a repository alias, cloud target, or another worktree.'});
+    const moltenAgentSidebar=moltenSidebarProps();
+    if(moltenAgentSidebar){
+      const moltenInputs=inputCandidates();
+      const activeRaw=String(moltenAgentSidebar.activeId||'').replace(/^local:/,'');
+      let activeSection=null;
+      for(const section of (moltenAgentSidebar.sections||[])){
+        for(const agent of (section.agents||[])){
+          if(String(workspaceScalar(agent&&agent.sessionId)||'').replace(/^local:/,'')===activeRaw)activeSection=section;
+        }
+      }
+      const observed={agentId:'local:'+activeRaw,targetType:'existing',workspaceId:activeSection?String(activeSection.id||''):null,
+        path:activeSection?normalizeWorkspacePath((activeSection.folder&&activeSection.folder.path)||(typeof activeSection.workspace==='string'?activeSection.workspace:'')):null,
+        targetPath:null,locationType:'local'};
+      observed.targetPath=observed.path;
+      if(moltenInputs.length!==1)return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:moltenInputs.length,identitySource:'molten_sidebar_active_agent'}));
+      if(!activeRaw||!activeSection||excluded.has(activeRaw)||options.agentId&&activeRaw!==rawId(options.agentId)){
+        return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:moltenInputs.length,headerCount:(moltenAgentSidebar.sections||[]).reduce((n,section)=>n+((section.agents||[]).length),0),candidateAgentIds:activeRaw?[activeRaw]:[],identitySource:'molten_sidebar_active_agent',expectedAgentId:options.agentId||null,excludedAgentIdsMatched:activeRaw&&excluded.has(activeRaw)?[activeRaw]:[]}));
+      }
+      if(options.requireInputFocus&&!(document.activeElement===moltenInputs[0]||moltenInputs[0].contains(document.activeElement)))return JSON.stringify(fail('agent_input_focus_mismatch',observed));
+      if(!wanted||observed.path!==wanted)return JSON.stringify(fail('agent_workspace_mismatch',observed));
+      return JSON.stringify(Object.assign({ok:true,state:'agent_workspace_verified',workspace:wanted,environment:'local',identitySource:'molten_sidebar_active_agent'},observed));
+    }
     const inputs=inputCandidates();
     if(inputs.length!==1)return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:inputs.length}));
     const headers=inputAgentHeaders(inputs[0]);
@@ -1493,7 +1619,61 @@ const REACT_ADAPTER_BODY = `
     found.sectionIdByAgentId=sectionIdByAgentId;
     return found;
   };
+  ${MOLTEN_SIDEBAR_PROPS_BODY}
+  const findMoltenAdapter=()=>{
+    const props=findMoltenSidebarProps();
+    if(!props)return null;
+    const activeRaw=String(readScalar(props.activeId)||'').replace(/^local:/,'');
+    return {
+      kind:'agents_v2',
+      entries:()=>{
+        const out=[];const seen=new Set();
+        for(const section of (props.sections||[])){
+          for(const agent of (section.agents||[])){
+            const raw=String(readScalar(agent&&agent.sessionId)||'').replace(/^local:/,'');
+            const id=raw?'local:'+raw:'';
+            if(!id||seen.has(id))continue;
+            seen.add(id);
+            const status=String(readScalar(agent&&agent.status)||'').toLowerCase();
+            const failed=readScalar(agent&&agent.failed)===true;
+            let icon=status;let spinner=false;
+            if(/running|in_progress|generating|working|busy/.test(status)){icon='loading';spinner=true;}
+            else if(/failed|error/.test(status)||failed)icon='warning';
+            else if(/needs_attention/.test(status))icon='needs-attention';
+            else if(/cancel/.test(status))icon='circle-slash';
+            else if(/idle|done|completed|finished/.test(status))icon='check-circled';
+            else icon=icon||'draft';
+            const label=String(readScalar(agent&&agent.title)||'');
+            out.push({id,label,searchText:label,
+              timestamp:Number(readScalar(agent&&agent.updatedAtMs)||readScalar(agent&&agent.createdAtMs)||0)||0,
+              isSelected:raw===activeRaw,showSpinner:spinner,icon,
+              workspaceId:String(readScalar(section&&section.id)||''),
+              workspaceLabel:String(readScalar(section&&section.label)||''),
+              durable:true});
+          }
+        }
+        return out;
+      },
+      open:async id=>{
+        const raw=String(id||'').replace(/^local:/,'');
+        const row=[...document.querySelectorAll('[data-perf-id="glass-sidebar-agent-row"]')].find(node=>{
+          const li=node.closest('[data-sidebar-item-key]');
+          return li&&String(li.getAttribute('data-sidebar-item-key'))===raw&&node.offsetParent!==null;
+        });
+        if(!row)return false;
+        row.click();
+        for(let i=0;i<25;i++){
+          await new Promise(r=>setTimeout(r,100));
+          const p=findMoltenSidebarProps();
+          if(p&&String(readScalar(p.activeId)||'').replace(/^local:/,'')===raw)return true;
+        }
+        return false;
+      }
+    };
+  };
   const findAdapter=()=>{
+    const molten=findMoltenAdapter();
+    if(molten)return molten;
     const v2=findV2Props();
     if(v2.length){
       return {
@@ -1580,6 +1760,23 @@ const REACT_ADAPTER_BODY = `
 
 const EXPR_VISIBLE_COMPOSER = `(function(){
   ${STOP_COMPOSER_BODY}
+  ${MOLTEN_SIDEBAR_PROPS_BODY}
+  const moltenSidebar=findMoltenSidebarProps();
+  if(moltenSidebar){
+    const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+    let status='idle';
+    for(const section of (moltenSidebar.sections||[])){
+      for(const agent of (section.agents||[])){
+        if(String(agent&&agent.sessionId||'').replace(/^local:/,'')===activeRaw){
+          status=/run|progress|generat|work/i.test(String(agent.status||''))?'generating':String(agent.status||'idle');
+        }
+      }
+    }
+    const stopCount=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(e=>e.offsetParent!==null).length;
+    if(stopCount>0)status='generating';
+    if(!activeRaw)return JSON.stringify({ok:false,state:'composer_missing',count:0});
+    return JSON.stringify({ok:true,id:'local:'+activeRaw,composerId:activeRaw,status});
+  }
   const {modern,composers}=findStopComposers(null);
   if(composers.length!==1){
     return JSON.stringify({ok:false,state:composers.length?'ambiguous_composers':'composer_missing',count:composers.length});
@@ -1606,7 +1803,8 @@ const EXPR_PAGE_CAPABILITIES = `(function(){${INPUT_PICKER_BODY}
     node.getAttribute('aria-label')||node.getAttribute('title'))||node.innerText||node.textContent)||'').replace(/\\s+/g,' ').trim();
   const input=pickInput();
   const inputCandidateCount=[...document.querySelectorAll(${JSON.stringify(CURSOR_INPUT_SELECTOR)})].filter(visible).length;
-  const hasV2Sidebar=!!document.querySelector('.glass-sidebar-agent-list-container');
+  const hasMoltenSidebar=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const hasV2Sidebar=!!document.querySelector('.glass-sidebar-agent-list-container')||hasMoltenSidebar;
   const hasLegacyInput=!!document.querySelector('.aislash-editor-input');
   const hasLegacyHistory=!!document.querySelector('.compact-agent-history-react-menu-label')||
     [...document.querySelectorAll('button,[role=button],a.action-label,.codicon')].some(e=>/Show Chat History|Chat History|Agent History/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'')));
@@ -1628,13 +1826,13 @@ const EXPR_PAGE_CAPABILITIES = `(function(){${INPUT_PICKER_BODY}
   const signInPattern=/(?:sign|log)\\s*in(?:\\s+to\\s+cursor)?|authenticate(?:\\s+cursor)?|continue with (?:google|github|email|sso)|登录|登入/i;
   const signInControlVisible=authControls.some(node=>signInPattern.test(label(node)));
   const signInVisible=authControls.some(node=>signInPattern.test(label(node))&&!node.closest(configurationSelector));
-  const composerCount=[...document.querySelectorAll('.composer-bar[data-composer-id],.composer-bar,.ui-prompt-input-root')].filter(visible).length;
-  const agentSurfaceVisible=composerCount>0||[...document.querySelectorAll('.glass-sidebar-agent-list-container,.compact-agent-history-react-menu-label,.aichat-container')].some(visible)||authControls.some(node=>/(?:New (?:Agent|Chat)|(?:Chat|Agent) History)/i.test(label(node)));
+  const composerCount=[...document.querySelectorAll('.composer-bar[data-composer-id],.composer-bar,.ui-prompt-input-root,[data-composer-box]')].filter(visible).length;
+  const agentSurfaceVisible=composerCount>0||[...document.querySelectorAll('.glass-sidebar-agent-list-container,.compact-agent-history-react-menu-label,.aichat-container,[data-sidebar-root][data-component="workspace-sidebar"]')].some(visible)||authControls.some(node=>/(?:New (?:Agent|Chat)|(?:Chat|Agent) History)/i.test(label(node)));
   const uiFlavor=hasV2Sidebar||(input&&input.classList&&input.classList.contains('ui-prompt-input-editor__input'))?'agents_v2':hasLegacyInput?'legacy':'unknown';
   return JSON.stringify({
     hasWritableInput:!!input,inputCandidateCount,uiFlavor,
     agentAdapterKind:hasV2Sidebar?'agents_v2':hasLegacyHistory?'legacy':'none',
-    hasComposer:!!document.querySelector('.composer-bar[data-composer-id]'),
+    hasComposer:!!document.querySelector('.composer-bar[data-composer-id]')||!!document.querySelector('[data-composer-box]'),
     modalVisible:!!dialog,modalLabel:dialogLabel,
     settingsOrCustomizeVisible,signInControlVisible,signInVisible,agentSurfaceVisible,composerCount,
     visibilityState:String(document.visibilityState||'unknown'),
@@ -3241,7 +3439,7 @@ class CursorBridge {
     const readOnly = options.readOnly === true;
     const requestedTimeoutMs = Number(options.timeoutMs ?? 600000);
     if (!Number.isFinite(requestedTimeoutMs)) throw new Error('timeout_ms must be finite');
-    const timeoutMs = Math.max(30000, Math.min(900000, requestedTimeoutMs));
+    const timeoutMs = Math.max(30000, Math.min(14400000, requestedTimeoutMs));
     const allowedPaths = Array.isArray(options.allowedPaths)
       ? options.allowedPaths.map((x) => String(x).trim()).filter(Boolean)
       : [];
@@ -4722,11 +4920,45 @@ class CursorBridge {
   async _ensureChatPanel(c) {
     const snapshot = await this._readChatPanelDiagnostic(c);
     if (snapshot.modalVisible !== true && snapshot.hasWritableInput === true) return snapshot;
+    if (isClipboardToastFalseModal(snapshot)) {
+      const retried = await this._dismissClipboardToastFalseModal(c, snapshot);
+      if (retried.modalVisible !== true && retried.hasWritableInput === true) return retried;
+      throw createChatPanelUnavailableError(retried);
+    }
     throw createChatPanelUnavailableError(snapshot);
+  }
+
+  // fork: 右上角 VS Code 通知 toast（class 含 monaco-list-row、带 role="dialog"）会被弹窗检测误判成阻塞对话框，
+  // 例如 "Message copied to clipboard"。只对这种假阳性发一次 Escape 清掉通知，再探测一次；不循环，每个 CDP 连接只发一次。
+  async _dismissClipboardToastFalseModal(c, snapshot) {
+    const modalLabel = snapshot && snapshot.modalLabel ? String(snapshot.modalLabel) : '';
+    const alreadySent = !!(c && c.__clipboardToastEscapeSent);
+    console.error(`【自动清除剪贴板复制提示假弹窗】触发原因 modalLabel=${JSON.stringify(modalLabel)} 本次投递此前是否已发过Escape=${alreadySent}`);
+    if (alreadySent) {
+      console.error('【自动清除剪贴板复制提示假弹窗】是否发出 Escape=否（一次性规则：同一次投递不重发）');
+    } else {
+      try {
+        await chord(c, 0, 'Escape', 'Escape', 27);
+        if (c) c.__clipboardToastEscapeSent = true;
+        console.error('【自动清除剪贴板复制提示假弹窗】是否发出 Escape=是（modifiers=0 key=Escape vk=27）');
+      } catch (error) {
+        console.error(`【自动清除剪贴板复制提示假弹窗】是否发出 Escape=否（发送失败: ${error instanceof Error ? error.message : String(error)}）`);
+      }
+    }
+    await sleep(800);
+    const retried = await this._readChatPanelDiagnostic(c);
+    const usable = retried.modalVisible !== true && retried.hasWritableInput === true;
+    console.error(`【自动清除剪贴板复制提示假弹窗】重试后 modalVisible=${retried.modalVisible === true} hasWritableInput=${retried.hasWritableInput === true} 最终判定=${usable ? '继续' : '抛错'}`);
+    return { ...retried, toastAutoDismissed: true };
   }
 
   async _throwChatPanelUnavailableAfterNoInput(c) {
     const snapshot = await this._readChatPanelDiagnostic(c);
+    if (isClipboardToastFalseModal(snapshot)) {
+      const retried = await this._dismissClipboardToastFalseModal(c, snapshot);
+      if (retried.modalVisible !== true && retried.hasWritableInput === true) return;
+      throw createChatPanelUnavailableError({ ...retried, inputStateChanged: retried.hasWritableInput === true });
+    }
     throw createChatPanelUnavailableError({
       ...snapshot,
       inputStateChanged: snapshot.hasWritableInput === true,
@@ -6594,7 +6826,7 @@ function buildToolDefinitions(bridgeInstance) {
           background: { type: 'boolean', default: true, description: 'When true, return the task ID immediately. When false, wait for the task to finish or need attention.' },
           execution: { type: 'string', enum: ['fifo', 'parallel_agent'], default: 'fifo', description: 'fifo is the first-in, first-out serial queue and runs one task at a time in a clean chat. parallel_agent creates a separate top-level Cursor Agent.' },
           read_only: { type: 'boolean', default: false, description: 'Set true when Cursor must not change the workspace.' },
-          timeout_ms: { type: 'integer', minimum: 30000, maximum: 900000, default: 600000, description: 'One monitoring budget after submission, shared by FIFO and automatic Agent recovery. Default 10 minutes, maximum 15 minutes; task status reports requested and effective budgets. Expiry probes the bound Agent once for completion; it does not cancel or resend work. Explicit reap may start a new budget for a still-running bound Agent, including FIFO.' },
+          timeout_ms: { type: 'integer', minimum: 30000, maximum: 14400000, default: 14400000, description: 'One monitoring budget after submission, shared by FIFO and automatic Agent recovery. Default 4 hours, maximum 4 hours; task status reports requested and effective budgets. Expiry probes the bound Agent once for completion; it does not cancel or resend work. Explicit reap may start a new budget for a still-running bound Agent, including FIFO.' },
           allowed_paths: { type: 'array', items: { type: 'string' }, description: 'Workspace-relative paths Cursor may write. Parallel write tasks require non-overlapping paths. This declaration is not a filesystem sandbox.' },
           completion_contract: { type: 'string', description: 'Optional acceptance checks or a required final-report format.' },
           session_mode: { type: 'string', enum: [...CURSOR_SESSION_MODES], default: 'isolated', description: 'isolated preserves the current clean-task behavior. create starts an update-safe persistent session. continue sends one new turn to the exact session_id.' },

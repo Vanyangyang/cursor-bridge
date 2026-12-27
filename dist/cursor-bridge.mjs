@@ -813,8 +813,8 @@ var require_codegen = __commonJS({
         for (const [key, value] of keyValues) {
           if (code.length > 1)
             code.push(",");
-          code.push(key);
-          if (key !== value || this.opts.es5) {
+          (0, code_1.addCodeArg)(code, key);
+          if (typeof key == "string" || key !== value || this.opts.es5) {
             code.push(":");
             (0, code_1.addCodeArg)(code, value);
           }
@@ -1063,7 +1063,7 @@ var require_util = __commonJS({
   "node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
+    exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.emptyObj = exports.nullPrototype = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
     var codegen_1 = require_codegen();
     var code_1 = require_code();
     function toHash(arr) {
@@ -1159,13 +1159,13 @@ var require_util = __commonJS({
     exports.mergeEvaluated = {
       props: makeMergeEvaluated({
         mergeNames: (gen, from, to) => gen.if((0, codegen_1._)`${to} !== true && ${from} !== undefined`, () => {
-          gen.if((0, codegen_1._)`${from} === true`, () => gen.assign(to, true), () => gen.assign(to, (0, codegen_1._)`${to} || {}`).code((0, codegen_1._)`Object.assign(${to}, ${from})`));
+          gen.if((0, codegen_1._)`${from} === true`, () => gen.assign(to, true), () => gen.assign(to, (0, codegen_1._)`${to} || ${emptyObj(gen)}`).code((0, codegen_1._)`Object.assign(${to}, ${from})`));
         }),
         mergeToName: (gen, from, to) => gen.if((0, codegen_1._)`${to} !== true`, () => {
           if (from === true) {
             gen.assign(to, true);
           } else {
-            gen.assign(to, (0, codegen_1._)`${to} || {}`);
+            gen.assign(to, (0, codegen_1._)`${to} || ${emptyObj(gen)}`);
             setEvaluated(gen, to, from);
           }
         }),
@@ -1182,7 +1182,7 @@ var require_util = __commonJS({
     function evaluatedPropsToName(gen, ps) {
       if (ps === true)
         return gen.var("props", true);
-      const props = gen.var("props", (0, codegen_1._)`{}`);
+      const props = gen.var("props", emptyObj(gen));
       if (ps !== void 0)
         setEvaluated(gen, props, ps);
       return props;
@@ -1192,6 +1192,12 @@ var require_util = __commonJS({
       Object.keys(ps).forEach((p) => gen.assign((0, codegen_1._)`${props}${(0, codegen_1.getProperty)(p)}`, true));
     }
     exports.setEvaluated = setEvaluated;
+    exports.nullPrototype = /* @__PURE__ */ Object.create(null);
+    function emptyObj(gen) {
+      const proto = gen.scopeValue("emptyObj", { ref: exports.nullPrototype, code: (0, codegen_1._)`Object.create(null)` });
+      return (0, codegen_1._)`Object.create(${proto})`;
+    }
+    exports.emptyObj = emptyObj;
     var snippets = {};
     function useFunc(gen, f) {
       return gen.scopeValue("func", {
@@ -1538,7 +1544,7 @@ var require_dataType = __commonJS({
         const wrongType = checkDataTypes(types, data, opts.strictNumbers, DataType.Wrong);
         gen.if(wrongType, () => {
           if (coerceTo.length)
-            coerceData(it, types, coerceTo);
+            coerceData(it, coerceTo);
           else
             reportTypeError(it);
         });
@@ -1550,12 +1556,12 @@ var require_dataType = __commonJS({
     function coerceToTypes(types, coerceTypes) {
       return coerceTypes ? types.filter((t) => COERCIBLE.has(t) || coerceTypes === "array" && t === "array") : [];
     }
-    function coerceData(it, types, coerceTo) {
+    function coerceData(it, coerceTo) {
       const { gen, data, opts } = it;
       const dataType = gen.let("dataType", (0, codegen_1._)`typeof ${data}`);
       const coerced = gen.let("coerced", (0, codegen_1._)`undefined`);
       if (opts.coerceTypes === "array") {
-        gen.if((0, codegen_1._)`${dataType} == 'object' && Array.isArray(${data}) && ${data}.length == 1`, () => gen.assign(data, (0, codegen_1._)`${data}[0]`).assign(dataType, (0, codegen_1._)`typeof ${data}`).if(checkDataTypes(types, data, opts.strictNumbers), () => gen.assign(coerced, data)));
+        gen.if((0, codegen_1._)`${dataType} == 'object' && Array.isArray(${data}) && ${data}.length == 1`, () => gen.assign(data, (0, codegen_1._)`${data}[0]`).assign(dataType, (0, codegen_1._)`typeof ${data}`).if(checkDataTypes(coerceTo, data, opts.strictNumbers), () => gen.assign(coerced, data)));
       }
       gen.if((0, codegen_1._)`${coerced} !== undefined`);
       for (const t of coerceTo) {
@@ -1626,15 +1632,21 @@ var require_dataType = __commonJS({
       }
     }
     exports.checkDataType = checkDataType;
-    function checkDataTypes(dataTypes, data, strictNums, correct) {
+    function checkDataTypes(dataTypes, data, strictNums, correct = DataType.Correct) {
       if (dataTypes.length === 1) {
         return checkDataType(dataTypes[0], data, strictNums, correct);
       }
       let cond;
       const types = (0, util_1.toHash)(dataTypes);
+      const isCorrect = correct === DataType.Correct;
       if (types.array && types.object) {
-        const notObj = (0, codegen_1._)`typeof ${data} != "object"`;
-        cond = types.null ? notObj : (0, codegen_1._)`!${data} || ${notObj}`;
+        if (isCorrect) {
+          const isObj = (0, codegen_1._)`typeof ${data} == "object"`;
+          cond = types.null ? isObj : (0, codegen_1._)`${data} && ${isObj}`;
+        } else {
+          const notObj = (0, codegen_1._)`typeof ${data} != "object"`;
+          cond = types.null ? notObj : (0, codegen_1._)`!${data} || ${notObj}`;
+        }
         delete types.null;
         delete types.array;
         delete types.object;
@@ -1643,8 +1655,10 @@ var require_dataType = __commonJS({
       }
       if (types.number)
         delete types.integer;
-      for (const t in types)
-        cond = (0, codegen_1.and)(cond, checkDataType(t, data, strictNums, correct));
+      const combine = isCorrect ? codegen_1.or : codegen_1.and;
+      for (const t in types) {
+        cond = combine(cond, checkDataType(t, data, strictNums, correct));
+      }
       return cond;
     }
     exports.checkDataTypes = checkDataTypes;
@@ -2050,6 +2064,8 @@ var require_subschema = __commonJS({
 var require_fast_deep_equal = __commonJS({
   "node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
+    var objectPrototype = Object.prototype;
+    var hasOwnProperty = objectPrototype.hasOwnProperty;
     module.exports = function equal(a, b) {
       if (a === b) return true;
       if (a && b && typeof a == "object" && typeof b == "object") {
@@ -2063,13 +2079,13 @@ var require_fast_deep_equal = __commonJS({
           return true;
         }
         if (a.constructor === RegExp) return a.source === b.source && a.flags === b.flags;
-        if (a.valueOf !== Object.prototype.valueOf) return a.valueOf() === b.valueOf();
-        if (a.toString !== Object.prototype.toString) return a.toString() === b.toString();
+        if (a.valueOf !== objectPrototype.valueOf && typeof a.valueOf == "function" && typeof b.valueOf == "function") return a.valueOf() === b.valueOf();
+        if (a.toString !== objectPrototype.toString && typeof a.toString == "function" && typeof b.toString == "function") return a.toString() === b.toString();
         keys = Object.keys(a);
         length = keys.length;
         if (length !== Object.keys(b).length) return false;
         for (i = length; i-- !== 0; )
-          if (!Object.prototype.hasOwnProperty.call(b, keys[i])) return false;
+          if (!hasOwnProperty.call(b, keys[i])) return false;
         for (i = length; i-- !== 0; ) {
           var key = keys[i];
           if (!equal(a[key], b[key])) return false;
@@ -2339,6 +2355,7 @@ var require_validate = __commonJS({
     var keyword_1 = require_keyword();
     var subschema_1 = require_subschema();
     var codegen_1 = require_codegen();
+    var code_1 = require_code();
     var names_1 = require_names();
     var resolve_1 = require_resolve();
     var util_1 = require_util();
@@ -2408,7 +2425,7 @@ var require_validate = __commonJS({
     }
     function funcSourceUrl(schema, opts) {
       const schId = typeof schema == "object" && schema[opts.schemaId];
-      return schId && (opts.code.source || opts.code.process) ? (0, codegen_1._)`/*# sourceURL=${schId} */` : codegen_1.nil;
+      return schId && (opts.code.source || opts.code.process) ? (0, codegen_1._)`/*# sourceURL=${new code_1._Code((0, code_1.safeStringify)(schId).replace(/\*\//g, "*\\/"))} */` : codegen_1.nil;
     }
     function subschemaCode(it, valid) {
       if (isSchemaObj(it)) {
@@ -2962,14 +2979,15 @@ var require_compile = __commonJS({
         }
         if (this.opts.unevaluated) {
           const { props, items } = schemaCxt;
-          validate2.evaluated = {
+          const evaluated = evaluatedRecord(gen, {
             props: props instanceof codegen_1.Name ? void 0 : props,
             items: items instanceof codegen_1.Name ? void 0 : items,
             dynamicProps: props instanceof codegen_1.Name,
             dynamicItems: items instanceof codegen_1.Name
-          };
+          });
+          validate2.evaluated = evaluated.ref;
           if (validate2.source)
-            validate2.source.evaluated = (0, codegen_1.stringify)(validate2.evaluated);
+            validate2.source.evaluated = evaluated.code;
         }
         sch.validate = validate2;
         return sch;
@@ -2984,6 +3002,16 @@ var require_compile = __commonJS({
       }
     }
     exports.compileSchema = compileSchema;
+    function evaluatedRecord(gen, evaluated) {
+      const { props, ...rest } = evaluated;
+      if (typeof props != "object")
+        return { ref: evaluated, code: (0, codegen_1.stringify)(evaluated) };
+      const propsCode = (0, codegen_1._)`Object.assign(${(0, util_1.emptyObj)(gen)}, ${(0, codegen_1.stringify)(props)})`;
+      return {
+        ref: { ...rest, props: Object.assign(Object.create(util_1.nullPrototype), props) },
+        code: (0, codegen_1._)`Object.assign(${(0, codegen_1.stringify)(rest)}, {props: ${propsCode}})`
+      };
+    }
     function resolveRef(root, baseId, ref) {
       var _a3;
       ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
@@ -4300,7 +4328,7 @@ var require_core = __commonJS({
   "node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
+    exports.not = exports.or = exports.and = exports.ValueScope = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
     var validate_1 = require_validate();
     Object.defineProperty(exports, "KeywordCxt", { enumerable: true, get: function() {
       return validate_1.KeywordCxt;
@@ -4324,11 +4352,24 @@ var require_core = __commonJS({
     Object.defineProperty(exports, "CodeGen", { enumerable: true, get: function() {
       return codegen_1.CodeGen;
     } });
+    var codegen_2 = require_codegen();
+    Object.defineProperty(exports, "ValueScope", { enumerable: true, get: function() {
+      return codegen_2.ValueScope;
+    } });
+    Object.defineProperty(exports, "and", { enumerable: true, get: function() {
+      return codegen_2.and;
+    } });
+    Object.defineProperty(exports, "or", { enumerable: true, get: function() {
+      return codegen_2.or;
+    } });
+    Object.defineProperty(exports, "not", { enumerable: true, get: function() {
+      return codegen_2.not;
+    } });
     var validation_error_1 = require_validation_error();
     var ref_error_1 = require_ref_error();
     var rules_1 = require_rules();
     var compile_1 = require_compile();
-    var codegen_2 = require_codegen();
+    var codegen_3 = require_codegen();
     var resolve_1 = require_resolve();
     var dataType_1 = require_dataType();
     var util_1 = require_util();
@@ -4350,6 +4391,7 @@ var require_core = __commonJS({
       "validate$data",
       "func",
       "obj",
+      "emptyObj",
       "Error"
     ]);
     var removedOptions = {
@@ -4413,7 +4455,7 @@ var require_core = __commonJS({
         this._cache = /* @__PURE__ */ new Map();
         opts = this.opts = { ...opts, ...requiredOptions(opts) };
         const { es5, lines } = this.opts.code;
-        this.scope = new codegen_2.ValueScope({ scope: {}, prefixes: EXT_SCOPE_NAMES, es5, lines });
+        this.scope = new codegen_3.ValueScope({ scope: {}, prefixes: EXT_SCOPE_NAMES, es5, lines });
         this.logger = getLogger(opts.logger);
         const formatOpt = opts.validateFormats;
         opts.validateFormats = false;
@@ -5410,7 +5452,7 @@ var require_uniqueItems = __commonJS({
         function loopN(i, j) {
           const item = gen.name("item");
           const wrongType = (0, dataType_1.checkDataTypes)(itemTypes, item, it.opts.strictNumbers, dataType_1.DataType.Wrong);
-          const indices = gen.const("indices", (0, codegen_1._)`{}`);
+          const indices = gen.const("indices", itemTypes.includes("string") ? (0, util_1.emptyObj)(gen) : (0, codegen_1._)`{}`);
           gen.for((0, codegen_1._)`;${i}--;`, () => {
             gen.let(item, (0, codegen_1._)`${data}[${i}]`);
             gen.if(wrongType, (0, codegen_1._)`continue`);
@@ -6133,7 +6175,7 @@ var require_patternProperties = __commonJS({
         }
         const checkProperties = opts.strictSchema && !opts.allowMatchingProperties && parentSchema.properties;
         const valid = gen.name("valid");
-        if (it.props !== true && !(it.props instanceof codegen_1.Name)) {
+        if (it.opts.unevaluated && it.props !== true && !(it.props instanceof codegen_1.Name)) {
           it.props = (0, util_2.evaluatedPropsToName)(gen, it.props);
         }
         const { props } = it;
@@ -6170,7 +6212,7 @@ var require_patternProperties = __commonJS({
                   dataPropType: util_2.Type.Str
                 }, valid);
               }
-              if (it.opts.unevaluated && props !== true) {
+              if (props instanceof codegen_1.Name) {
                 gen.assign((0, codegen_1._)`${props}[${key}]`, true);
               } else if (!alwaysValid && !it.allErrors) {
                 gen.if((0, codegen_1.not)(valid), () => gen.break());
@@ -6879,7 +6921,7 @@ var require_ajv = __commonJS({
   "node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
+    exports.MissingRefError = exports.ValidationError = exports.not = exports.or = exports.and = exports.ValueScope = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
     var core_1 = require_core();
     var draft7_1 = require_draft7();
     var discriminator_1 = require_discriminator();
@@ -6932,6 +6974,19 @@ var require_ajv = __commonJS({
     } });
     Object.defineProperty(exports, "CodeGen", { enumerable: true, get: function() {
       return codegen_1.CodeGen;
+    } });
+    var codegen_2 = require_codegen();
+    Object.defineProperty(exports, "ValueScope", { enumerable: true, get: function() {
+      return codegen_2.ValueScope;
+    } });
+    Object.defineProperty(exports, "and", { enumerable: true, get: function() {
+      return codegen_2.and;
+    } });
+    Object.defineProperty(exports, "or", { enumerable: true, get: function() {
+      return codegen_2.or;
+    } });
+    Object.defineProperty(exports, "not", { enumerable: true, get: function() {
+      return codegen_2.not;
     } });
     var validation_error_1 = require_validation_error();
     Object.defineProperty(exports, "ValidationError", { enumerable: true, get: function() {
@@ -7289,12 +7344,36 @@ var require_buffer_util = __commonJS({
   "node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { websocketMask, websocketUnmask } = __require("http");
+    var {
+      types: { isAnyArrayBuffer }
+    } = __require("util");
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
     function concat(list, totalLength) {
       if (list.length === 0) return EMPTY_BUFFER;
       if (list.length === 1) return list[0];
       const target = Buffer.allocUnsafe(totalLength);
+      let offset = 0;
+      for (let i = 0; i < list.length; i++) {
+        const buf = list[i];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
+    function concatSlow(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER;
+      if (list.length === 1) {
+        const buf = list[0];
+        if (buf.length === buf.buffer.byteLength) return buf;
+        const target2 = Buffer.allocUnsafeSlow(buf.length);
+        target2.set(buf);
+        return target2;
+      }
+      const target = Buffer.allocUnsafeSlow(totalLength);
       let offset = 0;
       for (let i = 0; i < list.length; i++) {
         const buf = list[i];
@@ -7326,7 +7405,7 @@ var require_buffer_util = __commonJS({
       toBuffer.readOnly = true;
       if (Buffer.isBuffer(data)) return data;
       let buf;
-      if (data instanceof ArrayBuffer) {
+      if (isAnyArrayBuffer(data)) {
         buf = new FastBuffer(data);
       } else if (ArrayBuffer.isView(data)) {
         buf = new FastBuffer(data.buffer, data.byteOffset, data.byteLength);
@@ -7338,6 +7417,7 @@ var require_buffer_util = __commonJS({
     }
     module.exports = {
       concat,
+      concatSlow,
       mask: _mask,
       toArrayBuffer,
       toBuffer,
@@ -7426,14 +7506,14 @@ var require_permessage_deflate = __commonJS({
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
     var Limiter = require_limiter();
-    var { kStatusCode } = require_constants();
+    var { kStatusCode, NOOP } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
     var TRAILER = Buffer.from([0, 0, 255, 255]);
     var kPerMessageDeflate = Symbol("permessage-deflate");
     var kTotalLength = Symbol("total-length");
     var kCallback = Symbol("callback");
     var kBuffers = Symbol("buffers");
-    var kError = Symbol("error");
+    var windowBitsRegex = /^(?:[89]|1[0-5])$/;
     var zlibLimiter;
     var PerMessageDeflate2 = class {
       /**
@@ -7506,7 +7586,7 @@ var require_permessage_deflate = __commonJS({
       /**
        * Accept an extension negotiation offer/response.
        *
-       * @param {Array} configurations The extension negotiation offers/reponse
+       * @param {Array} configurations The extension negotiation offers/response
        * @return {Object} Accepted configuration
        * @public
        */
@@ -7580,9 +7660,19 @@ var require_permessage_deflate = __commonJS({
        * @private
        */
       acceptAsClient(response) {
+        if (response.length > 1) {
+          throw new Error("Multiple extension negotiation responses");
+        }
         const params = response[0];
-        if (this._options.clientNoContextTakeover === false && params.client_no_context_takeover) {
+        if (!params.client_no_context_takeover) {
+          if (this._options.clientNoContextTakeover) {
+            params.client_no_context_takeover = true;
+          }
+        } else if (this._options.clientNoContextTakeover === false) {
           throw new Error('Unexpected parameter "client_no_context_takeover"');
+        }
+        if (this._options.serverNoContextTakeover && !params.server_no_context_takeover) {
+          throw new Error('Missing parameter "server_no_context_takeover"');
         }
         if (!params.client_max_window_bits) {
           if (typeof this._options.clientMaxWindowBits === "number") {
@@ -7593,12 +7683,15 @@ var require_permessage_deflate = __commonJS({
             'Unexpected or invalid parameter "client_max_window_bits"'
           );
         }
+        if (typeof this._options.serverMaxWindowBits === "number" && (!params.server_max_window_bits || params.server_max_window_bits > this._options.serverMaxWindowBits)) {
+          throw new Error('Missing or invalid parameter "server_max_window_bits"');
+        }
         return params;
       }
       /**
        * Normalize parameters.
        *
-       * @param {Array} configurations The extension negotiation offers/reponse
+       * @param {Array} configurations The extension negotiation offers/response
        * @return {Array} The offers/response with normalized parameters
        * @private
        */
@@ -7612,26 +7705,24 @@ var require_permessage_deflate = __commonJS({
             value = value[0];
             if (key === "client_max_window_bits") {
               if (value !== true) {
-                const num = +value;
-                if (!Number.isInteger(num) || num < 8 || num > 15) {
+                if (!windowBitsRegex.test(value)) {
                   throw new TypeError(
                     `Invalid value for parameter "${key}": ${value}`
                   );
                 }
-                value = num;
+                value = +value;
               } else if (!this._isServer) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
             } else if (key === "server_max_window_bits") {
-              const num = +value;
-              if (!Number.isInteger(num) || num < 8 || num > 15) {
+              if (!windowBitsRegex.test(value)) {
                 throw new TypeError(
                   `Invalid value for parameter "${key}": ${value}`
                 );
               }
-              value = num;
+              value = +value;
             } else if (key === "client_no_context_takeover" || key === "server_no_context_takeover") {
               if (value !== true) {
                 throw new TypeError(
@@ -7705,17 +7796,11 @@ var require_permessage_deflate = __commonJS({
         this._inflate.write(data);
         if (fin) this._inflate.write(TRAILER);
         this._inflate.flush(() => {
-          const err = this._inflate[kError];
-          if (err) {
-            this._inflate.close();
-            this._inflate = null;
-            callback(err);
+          if (!this._inflate) {
             return;
           }
-          const data2 = bufferUtil.concat(
-            this._inflate[kBuffers],
-            this._inflate[kTotalLength]
-          );
+          const concat = fin ? bufferUtil.concat : bufferUtil.concatSlow;
+          const data2 = concat(this._inflate[kBuffers], this._inflate[kTotalLength]);
           if (this._inflate._readableState.endEmitted) {
             this._inflate.close();
             this._inflate = null;
@@ -7784,18 +7869,18 @@ var require_permessage_deflate = __commonJS({
         this[kBuffers].push(chunk);
         return;
       }
-      this[kError] = new RangeError("Max payload size exceeded");
-      this[kError].code = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
-      this[kError][kStatusCode] = 1009;
       this.removeListener("data", inflateOnData);
-      this.reset();
+      this.removeListener("error", inflateOnError);
+      this.on("error", NOOP);
+      this.close();
+      this[kPerMessageDeflate]._inflate = null;
+      const err = new RangeError("Max payload size exceeded");
+      err.code = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
+      err[kStatusCode] = 1009;
+      this[kCallback](err);
     }
     function inflateOnError(err) {
       this[kPerMessageDeflate]._inflate = null;
-      if (this[kError]) {
-        this[kCallback](this[kError]);
-        return;
-      }
       err[kStatusCode] = 1007;
       this[kCallback](err);
     }
@@ -8059,6 +8144,7 @@ var require_receiver = __commonJS({
         this[kWebSocket] = void 0;
         this._bufferedBytes = 0;
         this._buffers = [];
+        this._headIndex = 0;
         this._compressed = false;
         this._payloadLength = 0;
         this._mask = void 0;
@@ -8083,7 +8169,10 @@ var require_receiver = __commonJS({
        * @private
        */
       _write(chunk, encoding, cb) {
-        if (this._opcode === 8 && this._state == GET_INFO) return cb();
+        if (this._errored || this._opcode === 8 && this._state === GET_INFO) {
+          cb();
+          return;
+        }
         if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
           cb(
             this.createError(
@@ -8109,25 +8198,44 @@ var require_receiver = __commonJS({
        */
       consume(n) {
         this._bufferedBytes -= n;
-        if (n === this._buffers[0].length) return this._buffers.shift();
-        if (n < this._buffers[0].length) {
-          const buf = this._buffers[0];
-          this._buffers[0] = new FastBuffer(
-            buf.buffer,
-            buf.byteOffset + n,
-            buf.length - n
-          );
-          return new FastBuffer(buf.buffer, buf.byteOffset, n);
+        const head = this._buffers[this._headIndex];
+        if (n === head.length) {
+          this._headIndex++;
+          if (!this._fin && !this._compressed && this._state === GET_DATA && head.length !== head.buffer.byteLength) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(head);
+            return dst2;
+          }
+          return head;
         }
-        const dst = Buffer.allocUnsafe(n);
+        if (n < head.length) {
+          this._buffers[this._headIndex] = new FastBuffer(
+            head.buffer,
+            head.byteOffset + n,
+            head.length - n
+          );
+          if (!this._fin && !this._compressed && this._state === GET_DATA) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(new Uint8Array(head.buffer, head.byteOffset, n));
+            return dst2;
+          }
+          return new FastBuffer(head.buffer, head.byteOffset, n);
+        }
+        let dst;
+        if (!this._fin && !this._compressed && this._state === GET_DATA) {
+          dst = Buffer.allocUnsafeSlow(n);
+        } else {
+          dst = Buffer.allocUnsafe(n);
+        }
         do {
-          const buf = this._buffers[0];
+          const buf = this._buffers[this._headIndex];
           const offset = dst.length - n;
           if (n >= buf.length) {
-            dst.set(this._buffers.shift(), offset);
+            dst.set(buf, offset);
+            this._headIndex++;
           } else {
             dst.set(new Uint8Array(buf.buffer, buf.byteOffset, n), offset);
-            this._buffers[0] = new FastBuffer(
+            this._buffers[this._headIndex] = new FastBuffer(
               buf.buffer,
               buf.byteOffset + n,
               buf.length - n
@@ -8136,6 +8244,16 @@ var require_receiver = __commonJS({
           n -= buf.length;
         } while (n > 0);
         return dst;
+      }
+      /**
+       * Flushes already consumed buffers.
+       *
+       * @private
+       */
+      flushConsumedBuffers() {
+        if (this._headIndex === 0) return;
+        this._buffers.splice(0, this._headIndex);
+        this._headIndex = 0;
       }
       /**
        * Starts the parsing loop.
@@ -8164,10 +8282,12 @@ var require_receiver = __commonJS({
               break;
             case INFLATING:
             case DEFER_EVENT:
+              this.flushConsumedBuffers();
               this._loop = false;
               return;
           }
         } while (this._loop);
+        this.flushConsumedBuffers();
         if (!this._errored) cb();
       }
       /**
@@ -8181,7 +8301,17 @@ var require_receiver = __commonJS({
           this._loop = false;
           return;
         }
-        const buf = this.consume(2);
+        let buf = this._buffers[this._headIndex];
+        if (buf.length > 2) {
+          this._bufferedBytes -= 2;
+          this._buffers[this._headIndex] = new FastBuffer(
+            buf.buffer,
+            buf.byteOffset + 2,
+            buf.length - 2
+          );
+        } else {
+          buf = this.consume(2);
+        }
         if ((buf[0] & 48) !== 0) {
           const error3 = this.createError(
             RangeError,
@@ -10154,7 +10284,13 @@ var require_websocket = __commonJS({
         if (opts.auth && !options.headers.authorization) {
           options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
         }
-        req = websocket._req = request2(opts);
+        try {
+          req = websocket._req = request2(opts);
+        } catch (err) {
+          if (websocket._redirects === 0) throw err;
+          emitErrorAndClose(websocket, err);
+          return;
+        }
         if (websocket._redirects) {
           websocket.emit("redirect", websocket.url, req);
         }
@@ -10171,7 +10307,16 @@ var require_websocket = __commonJS({
         req = websocket._req = null;
         emitErrorAndClose(websocket, err);
       });
+      req.on("information", (info) => {
+        if (req[kAborted]) return;
+        abortHandshake(
+          websocket,
+          req,
+          `Unexpected server response: ${info.statusCode}`
+        );
+      });
       req.on("response", (res) => {
+        if (req[kAborted]) return;
         const location = res.headers.location;
         const statusCode = res.statusCode;
         if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
@@ -10198,6 +10343,7 @@ var require_websocket = __commonJS({
         }
       });
       req.on("upgrade", (res, socket, head) => {
+        if (req[kAborted]) return;
         websocket.emit("upgrade", res);
         if (websocket.readyState !== WebSocket2.CONNECTING) return;
         req = websocket._req = null;
@@ -10676,8 +10822,10 @@ var require_websocket_server = __commonJS({
           this._server = http3.createServer((req, res) => {
             const body = http3.STATUS_CODES[426];
             res.writeHead(426, {
+              Connection: "Upgrade",
               "Content-Length": body.length,
-              "Content-Type": "text/plain"
+              "Content-Type": "text/plain",
+              Upgrade: "websocket"
             });
             res.end(body);
           });
@@ -10795,10 +10943,12 @@ var require_websocket_server = __commonJS({
         socket.on("error", socketOnError);
         const key = req.headers["sec-websocket-key"];
         const upgrade = req.headers.upgrade;
-        const version2 = +req.headers["sec-websocket-version"];
+        const version2 = req.headers["sec-websocket-version"];
         if (req.method !== "GET") {
           const message = "Invalid HTTP method";
-          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message);
+          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message, {
+            Allow: "GET"
+          });
           return;
         }
         if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
@@ -10811,7 +10961,7 @@ var require_websocket_server = __commonJS({
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
           return;
         }
-        if (version2 !== 13 && version2 !== 8) {
+        if (version2 !== "13" && version2 !== "8") {
           const message = "Missing or invalid Sec-WebSocket-Version header";
           abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
             "Sec-WebSocket-Version": "13, 8"
@@ -10855,7 +11005,7 @@ var require_websocket_server = __commonJS({
         }
         if (this.options.verifyClient) {
           const info = {
-            origin: req.headers[`${version2 === 8 ? "sec-websocket-origin" : "origin"}`],
+            origin: req.headers[`${version2 === "8" ? "sec-websocket-origin" : "origin"}`],
             secure: !!(req.socket.authorized || req.socket.encrypted),
             req
           };
@@ -12223,7 +12373,8 @@ function targetTitleMatchesProject(title, projectPath) {
 }
 function isAgentsWindowTitle(title) {
   const normalized = String(title || "").trim().toLowerCase();
-  return normalized === "cursor agents" || normalized.startsWith("cursor agents - ");
+  if (normalized === "cursor agents" || normalized.startsWith("cursor agents - ")) return true;
+  return normalized === "grok build agents" || normalized.startsWith("grok build agents - ") || normalized === "grok build";
 }
 function targetCanServeProject(title, projectPath) {
   if (!projectPath) return true;
@@ -12298,7 +12449,7 @@ var init_cursor_ensure_core = __esm({
     CODEX_THREAD_PROJECTS = /* @__PURE__ */ new Map();
     loadModule = createNodeRequire(import.meta.url);
     WINDSURF_CDP_PATH = /[\/\\](windsurf)[\/\\]/i;
-    CURSOR_CDP_PATH = /[\/\\]cursor[\/\\](resources|app)|cursor\.exe|vscode-app[^"]*[\/\\]cursor[\/\\]|[\/\\]cursor\.app[\/\\]contents[\/\\]resources[\/\\]app[\/\\]/i;
+    CURSOR_CDP_PATH = /[\/\\]cursor[\/\\](resources|app)|cursor\.exe|vscode-app[^"]*[\/\\]cursor[\/\\]|[\/\\]cursor\.app[\/\\]contents[\/\\]resources[\/\\]app[\/\\]|cursor-file:\/\/renderer\//i;
   }
 });
 
@@ -19690,6 +19841,47 @@ function duration2(params) {
 }
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+var MAX_ISSUES = 10;
+function limitIssues(schema) {
+  let count = 0;
+  let limited;
+  function build() {
+    const def = schema._zod.def;
+    const item = def.type === "array" ? def.element : def.valueType;
+    const counted = clone(item);
+    counted._zod.run = (payload, ctx) => {
+      if (count >= MAX_ISSUES)
+        return payload;
+      const result = item._zod.run(payload, ctx);
+      count += result.issues.length;
+      return result;
+    };
+    return clone(schema, { ...def, [def.type === "array" ? "element" : "valueType"]: counted });
+  }
+  schema._zod.run = (payload, ctx) => {
+    const outer = count;
+    count = 0;
+    try {
+      const result = (limited ?? (limited = build()))._zod.run(payload, ctx);
+      if (count >= MAX_ISSUES) {
+        if (result.issues.length === 0)
+          result.issues.push({ code: "custom", input: payload.value });
+        for (const issue2 of result.issues)
+          Object.assign(issue2, { continue: false });
+      }
+      return result;
+    } finally {
+      count = outer;
+    }
+  };
+  return schema;
+}
+function arrayOf(item) {
+  return limitIssues(array(item));
+}
+function recordOf(value) {
+  return limitIssues(record(string2(), value));
+}
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
@@ -19850,7 +20042,7 @@ var IconSchema = object2({
    *
    * If not provided, the client should assume that the icon can be used at any size.
    */
-  sizes: array(string2()).optional(),
+  sizes: arrayOf(string2()).optional(),
   /**
    * Optional specifier for the theme this icon is designed for. `light` indicates
    * the icon is designed to be used with a light background, and `dark` indicates
@@ -19872,7 +20064,7 @@ var IconsSchema = object2({
    * - `image/svg+xml` - SVG images (scalable but requires security precautions)
    * - `image/webp` - WebP images (modern, efficient format)
    */
-  icons: array(IconSchema).optional()
+  icons: arrayOf(IconSchema).optional()
 });
 var BaseMetadataSchema = object2({
   /** Intended for programmatic or logical use, but used as a display name in past specs or fallback */
@@ -19914,10 +20106,14 @@ var ElicitationCapabilitySchema = preprocess((value) => {
     }
   }
   return value;
-}, intersection(object2({
-  form: FormElicitationCapabilitySchema.optional(),
-  url: AssertObjectSchema.optional()
-}), record(string2(), unknown()).optional()));
+}, intersection(
+  object2({
+    form: FormElicitationCapabilitySchema.optional(),
+    url: AssertObjectSchema.optional()
+  }),
+  // The left side already returns form.
+  record(string2(), unknown()).overwrite(({ form: _form, ...rest }) => rest).optional()
+));
 var ClientTasksCapabilitySchema = looseObject({
   /**
    * Present if the client supports listing tasks.
@@ -19970,7 +20166,7 @@ var ClientCapabilitiesSchema = object2({
   /**
    * Experimental, non-standard capabilities that the client supports.
    */
-  experimental: record(string2(), AssertObjectSchema).optional(),
+  experimental: recordOf(AssertObjectSchema).optional(),
   /**
    * Present if the client supports sampling from an LLM.
    */
@@ -20005,7 +20201,7 @@ var ClientCapabilitiesSchema = object2({
   /**
    * Extensions that the client supports. Keys are extension identifiers (vendor-prefix/extension-name).
    */
-  extensions: record(string2(), AssertObjectSchema).optional()
+  extensions: recordOf(AssertObjectSchema).optional()
 });
 var InitializeRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -20023,7 +20219,7 @@ var ServerCapabilitiesSchema = object2({
   /**
    * Experimental, non-standard capabilities that the server supports.
    */
-  experimental: record(string2(), AssertObjectSchema).optional(),
+  experimental: recordOf(AssertObjectSchema).optional(),
   /**
    * Present if the server supports sending log messages to the client.
    */
@@ -20070,7 +20266,7 @@ var ServerCapabilitiesSchema = object2({
   /**
    * Extensions that the server supports. Keys are extension identifiers (vendor-prefix/extension-name).
    */
-  extensions: record(string2(), AssertObjectSchema).optional()
+  extensions: recordOf(AssertObjectSchema).optional()
 });
 var InitializeResultSchema = ResultSchema.extend({
   /**
@@ -20186,7 +20382,7 @@ var ListTasksRequestSchema = PaginatedRequestSchema.extend({
   method: literal("tasks/list")
 });
 var ListTasksResultSchema = PaginatedResultSchema.extend({
-  tasks: array(TaskSchema)
+  tasks: arrayOf(TaskSchema)
 });
 var CancelTaskRequestSchema = RequestSchema.extend({
   method: literal("tasks/cancel"),
@@ -20235,7 +20431,7 @@ var AnnotationsSchema = object2({
   /**
    * Intended audience(s) for the resource.
    */
-  audience: array(RoleSchema).optional(),
+  audience: arrayOf(RoleSchema).optional(),
   /**
    * Importance hint for the resource, from 0 (least) to 1 (most).
    */
@@ -20309,13 +20505,13 @@ var ListResourcesRequestSchema = PaginatedRequestSchema.extend({
   method: literal("resources/list")
 });
 var ListResourcesResultSchema = PaginatedResultSchema.extend({
-  resources: array(ResourceSchema)
+  resources: arrayOf(ResourceSchema)
 });
 var ListResourceTemplatesRequestSchema = PaginatedRequestSchema.extend({
   method: literal("resources/templates/list")
 });
 var ListResourceTemplatesResultSchema = PaginatedResultSchema.extend({
-  resourceTemplates: array(ResourceTemplateSchema)
+  resourceTemplates: arrayOf(ResourceTemplateSchema)
 });
 var ResourceRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -20331,7 +20527,7 @@ var ReadResourceRequestSchema = RequestSchema.extend({
   params: ReadResourceRequestParamsSchema
 });
 var ReadResourceResultSchema = ResultSchema.extend({
-  contents: array(union([TextResourceContentsSchema, BlobResourceContentsSchema]))
+  contents: arrayOf(union([TextResourceContentsSchema, BlobResourceContentsSchema]))
 });
 var ResourceListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/resources/list_changed"),
@@ -20381,7 +20577,7 @@ var PromptSchema = object2({
   /**
    * A list of arguments to use for templating the prompt.
    */
-  arguments: optional(array(PromptArgumentSchema)),
+  arguments: optional(arrayOf(PromptArgumentSchema)),
   /**
    * See [MCP specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/47339c03c143bb4ec01a26e721a1b8fe66634ebe/docs/specification/draft/basic/index.mdx#general-fields)
    * for notes on _meta usage.
@@ -20392,7 +20588,7 @@ var ListPromptsRequestSchema = PaginatedRequestSchema.extend({
   method: literal("prompts/list")
 });
 var ListPromptsResultSchema = PaginatedResultSchema.extend({
-  prompts: array(PromptSchema)
+  prompts: arrayOf(PromptSchema)
 });
 var GetPromptRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
@@ -20402,7 +20598,7 @@ var GetPromptRequestParamsSchema = BaseRequestParamsSchema.extend({
   /**
    * Arguments to use for templating the prompt.
    */
-  arguments: record(string2(), string2()).optional()
+  arguments: recordOf(string2()).optional()
 });
 var GetPromptRequestSchema = RequestSchema.extend({
   method: literal("prompts/get"),
@@ -20519,7 +20715,7 @@ var GetPromptResultSchema = ResultSchema.extend({
    * An optional description for the prompt.
    */
   description: string2().optional(),
-  messages: array(PromptMessageSchema)
+  messages: arrayOf(PromptMessageSchema)
 });
 var PromptListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/prompts/list_changed"),
@@ -20588,8 +20784,8 @@ var ToolSchema = object2({
    */
   inputSchema: object2({
     type: literal("object"),
-    properties: record(string2(), AssertObjectSchema).optional(),
-    required: array(string2()).optional()
+    properties: recordOf(AssertObjectSchema).optional(),
+    required: arrayOf(string2()).optional()
   }).catchall(unknown()),
   /**
    * An optional JSON Schema 2020-12 object defining the structure of the tool's output
@@ -20598,8 +20794,8 @@ var ToolSchema = object2({
    */
   outputSchema: object2({
     type: literal("object"),
-    properties: record(string2(), AssertObjectSchema).optional(),
-    required: array(string2()).optional()
+    properties: recordOf(AssertObjectSchema).optional(),
+    required: arrayOf(string2()).optional()
   }).catchall(unknown()).optional(),
   /**
    * Optional additional tool information.
@@ -20619,7 +20815,7 @@ var ListToolsRequestSchema = PaginatedRequestSchema.extend({
   method: literal("tools/list")
 });
 var ListToolsResultSchema = PaginatedResultSchema.extend({
-  tools: array(ToolSchema)
+  tools: arrayOf(ToolSchema)
 });
 var CallToolResultSchema = ResultSchema.extend({
   /**
@@ -20628,7 +20824,7 @@ var CallToolResultSchema = ResultSchema.extend({
    * If the Tool does not define an outputSchema, this field MUST be present in the result.
    * For backwards compatibility, this field is always present, but it may be empty.
    */
-  content: array(ContentBlockSchema).default([]),
+  content: arrayOf(ContentBlockSchema).default([]),
   /**
    * An object containing structured tool output.
    *
@@ -20731,7 +20927,7 @@ var ModelPreferencesSchema = object2({
   /**
    * Optional hints to use for model selection.
    */
-  hints: array(ModelHintSchema).optional(),
+  hints: arrayOf(ModelHintSchema).optional(),
   /**
    * How much to prioritize cost when selecting a model.
    */
@@ -20757,7 +20953,7 @@ var ToolChoiceSchema = object2({
 var ToolResultContentSchema = object2({
   type: literal("tool_result"),
   toolUseId: string2().describe("The unique identifier for the corresponding tool call."),
-  content: array(ContentBlockSchema).default([]),
+  content: arrayOf(ContentBlockSchema).default([]),
   structuredContent: object2({}).loose().optional(),
   isError: boolean2().optional(),
   /**
@@ -20776,7 +20972,7 @@ var SamplingMessageContentBlockSchema = discriminatedUnion("type", [
 ]);
 var SamplingMessageSchema = object2({
   role: RoleSchema,
-  content: union([SamplingMessageContentBlockSchema, array(SamplingMessageContentBlockSchema)]),
+  content: union([SamplingMessageContentBlockSchema, arrayOf(SamplingMessageContentBlockSchema)]),
   /**
    * See [MCP specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/47339c03c143bb4ec01a26e721a1b8fe66634ebe/docs/specification/draft/basic/index.mdx#general-fields)
    * for notes on _meta usage.
@@ -20784,7 +20980,7 @@ var SamplingMessageSchema = object2({
   _meta: record(string2(), unknown()).optional()
 });
 var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
-  messages: array(SamplingMessageSchema),
+  messages: arrayOf(SamplingMessageSchema),
   /**
    * The server's preferences for which model to select. The client MAY modify or omit this request.
    */
@@ -20808,7 +21004,7 @@ var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    * The client MAY choose to sample fewer tokens than the requested maximum.
    */
   maxTokens: number2().int(),
-  stopSequences: array(string2()).optional(),
+  stopSequences: arrayOf(string2()).optional(),
   /**
    * Optional metadata to pass through to the LLM provider. The format of this metadata is provider-specific.
    */
@@ -20817,7 +21013,7 @@ var CreateMessageRequestParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    * Tools that the model may use during generation.
    * The client MUST return an error if this field is provided but ClientCapabilities.sampling.tools is not declared.
    */
-  tools: array(ToolSchema).optional(),
+  tools: arrayOf(ToolSchema).optional(),
   /**
    * Controls how the model uses tools.
    * The client MUST return an error if this field is provided but ClientCapabilities.sampling.tools is not declared.
@@ -20872,7 +21068,7 @@ var CreateMessageResultWithToolsSchema = ResultSchema.extend({
   /**
    * Response content. May be a single block or array. May include ToolUseContent if stopReason is "toolUse".
    */
-  content: union([SamplingMessageContentBlockSchema, array(SamplingMessageContentBlockSchema)])
+  content: union([SamplingMessageContentBlockSchema, arrayOf(SamplingMessageContentBlockSchema)])
 });
 var BooleanSchemaSchema = object2({
   type: literal("boolean"),
@@ -20901,14 +21097,14 @@ var UntitledSingleSelectEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  enum: array(string2()),
+  enum: arrayOf(string2()),
   default: string2().optional()
 });
 var TitledSingleSelectEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  oneOf: array(object2({
+  oneOf: arrayOf(object2({
     const: string2(),
     title: string2()
   })),
@@ -20918,8 +21114,8 @@ var LegacyTitledEnumSchemaSchema = object2({
   type: literal("string"),
   title: string2().optional(),
   description: string2().optional(),
-  enum: array(string2()),
-  enumNames: array(string2()).optional(),
+  enum: arrayOf(string2()),
+  enumNames: arrayOf(string2()).optional(),
   default: string2().optional()
 });
 var SingleSelectEnumSchemaSchema = union([UntitledSingleSelectEnumSchemaSchema, TitledSingleSelectEnumSchemaSchema]);
@@ -20931,9 +21127,9 @@ var UntitledMultiSelectEnumSchemaSchema = object2({
   maxItems: number2().optional(),
   items: object2({
     type: literal("string"),
-    enum: array(string2())
+    enum: arrayOf(string2())
   }),
-  default: array(string2()).optional()
+  default: arrayOf(string2()).optional()
 });
 var TitledMultiSelectEnumSchemaSchema = object2({
   type: literal("array"),
@@ -20942,12 +21138,12 @@ var TitledMultiSelectEnumSchemaSchema = object2({
   minItems: number2().optional(),
   maxItems: number2().optional(),
   items: object2({
-    anyOf: array(object2({
+    anyOf: arrayOf(object2({
       const: string2(),
       title: string2()
     }))
   }),
-  default: array(string2()).optional()
+  default: arrayOf(string2()).optional()
 });
 var MultiSelectEnumSchemaSchema = union([UntitledMultiSelectEnumSchemaSchema, TitledMultiSelectEnumSchemaSchema]);
 var EnumSchemaSchema = union([LegacyTitledEnumSchemaSchema, SingleSelectEnumSchemaSchema, MultiSelectEnumSchemaSchema]);
@@ -20969,8 +21165,8 @@ var ElicitRequestFormParamsSchema = TaskAugmentedRequestParamsSchema.extend({
    */
   requestedSchema: object2({
     type: literal("object"),
-    properties: record(string2(), PrimitiveSchemaDefinitionSchema),
-    required: array(string2()).optional()
+    properties: recordOf(PrimitiveSchemaDefinitionSchema),
+    required: arrayOf(string2()).optional()
   })
 });
 var ElicitRequestURLParamsSchema = TaskAugmentedRequestParamsSchema.extend({
@@ -21021,7 +21217,7 @@ var ElicitResultSchema = ResultSchema.extend({
    * Per MCP spec, content is "typically omitted" for decline/cancel actions.
    * We normalize null to undefined for leniency while maintaining type compatibility.
    */
-  content: preprocess((val) => val === null ? void 0 : val, record(string2(), union([string2(), number2(), boolean2(), array(string2())])).optional())
+  content: preprocess((val) => val === null ? void 0 : val, recordOf(union([string2(), number2(), boolean2(), arrayOf(string2())])).optional())
 });
 var ResourceTemplateReferenceSchema = object2({
   type: literal("ref/resource"),
@@ -21056,7 +21252,7 @@ var CompleteRequestParamsSchema = BaseRequestParamsSchema.extend({
     /**
      * Previously-resolved variables in a URI template or prompt.
      */
-    arguments: record(string2(), string2()).optional()
+    arguments: recordOf(string2()).optional()
   }).optional()
 });
 var CompleteRequestSchema = RequestSchema.extend({
@@ -21068,7 +21264,7 @@ var CompleteResultSchema = ResultSchema.extend({
     /**
      * An array of completion values. Must not exceed 100 items.
      */
-    values: array(string2()).max(100),
+    values: limitIssues(array(string2()).max(100)),
     /**
      * The total number of completion options available. This can exceed the number of values actually sent in the response.
      */
@@ -21099,7 +21295,7 @@ var ListRootsRequestSchema = RequestSchema.extend({
   params: BaseRequestParamsSchema.optional()
 });
 var ListRootsResultSchema = ResultSchema.extend({
-  roots: array(RootSchema)
+  roots: arrayOf(RootSchema)
 });
 var RootsListChangedNotificationSchema = NotificationSchema.extend({
   method: literal("notifications/roots/list_changed"),
@@ -27079,7 +27275,8 @@ function classifyChatPanelDiagnostic(snapshot = {}) {
     focused: typeof snapshot.focused === "boolean" ? snapshot.focused : null,
     pageTitle: snapshot.pageTitle ? String(snapshot.pageTitle) : null,
     probeError: snapshot.probeError ? String(snapshot.probeError) : null,
-    inputStateChanged: snapshot.inputStateChanged === true
+    inputStateChanged: snapshot.inputStateChanged === true,
+    toastAutoDismissed: snapshot.toastAutoDismissed === true
   };
   let state = "composer_input_unavailable";
   let needsAction = "open_new_chat";
@@ -27127,23 +27324,30 @@ function createChatPanelUnavailableError(snapshot) {
   error3.uiDiagnostic = uiDiagnostic;
   return error3;
 }
+var CLIPBOARD_TOAST_FALSE_MODAL_MARKER = "Message copied to clipboard";
+function isClipboardToastFalseModal(snapshot = {}) {
+  if (snapshot.modalVisible !== true) return false;
+  const modalLabel = snapshot.modalLabel ? String(snapshot.modalLabel) : "";
+  return modalLabel.includes(CLIPBOARD_TOAST_FALSE_MODAL_MARKER);
+}
 var EXPR_PREPARE_INPUT = `(function(){${INPUT_PICKER_BODY}const inp=pickInput();if(!inp)return 'NO_INPUT';inp.focus();try{const s=getSelection();const r=document.createRange();r.selectNodeContents(inp);s.removeAllRanges();s.addRange(r);}catch(e){}return 'READY';})()`;
 var SEND_PICKER_BODY = `
-  const composerSelector='.composer-bar,.ui-prompt-input,.agent-prompt-input-root';
+  const composerSelector='.composer-bar,.ui-prompt-input,.agent-prompt-input-root,[data-composer-box]';
   const composer=input&&(input.closest(composerSelector)||input.parentElement);
-  const sendButtons=composer?[...composer.querySelectorAll('button.ui-prompt-input-submit-button[data-state="send"],button.ui-prompt-input-submit-button[aria-label="Send message"],button[aria-label="Send"],.send-with-mode .anysphere-icon-button')]
+  const sendButtons=composer?[...composer.querySelectorAll('button.ui-prompt-input-submit-button[data-state="send"],button.ui-prompt-input-submit-button[aria-label="Send message"],button[aria-label="Send"],.send-with-mode .anysphere-icon-button,button[data-perf-id="glass-composer-send"]')]
     .filter(button=>button.offsetParent!==null&&!button.disabled
       &&button.getAttribute('aria-disabled')!=='true'&&button.getAttribute('data-disabled')!=='true'
       &&!button.classList.contains('disabled')&&getComputedStyle(button).pointerEvents!=='none'
       &&button.closest(composerSelector)===composer
       &&(!button.matches('.send-with-mode .anysphere-icon-button')||!!button.querySelector('.codicon-arrow-up-two'))):[];`;
 var EXPR_SNAP = `(function(){
-  const md=[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')]
-    .filter(e=>e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]'));
+  const isMolten=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const md=(isMolten?[...document.querySelectorAll('[data-testid="transcript"] [data-react-transcript-row-kind="assistantMarkdown"]')]:[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')])
+    .filter(e=>isMolten?true:(e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]')));
   const texts=md.map(m=>(m.innerText||'').trim()).filter(Boolean);
   const last=texts[texts.length-1]||'';
   let hash=0; for(let i=0;i<last.length;i++)hash=((hash<<5)-hash+last.charCodeAt(i))|0;
-  const stop=[...document.querySelectorAll('[class*=codicon-stop],[class*=debug-stop],[aria-label*=Stop],[aria-label*=stop],[aria-label*=Cancel],[title*=Stop]')].filter(e=>e.offsetParent!==null).length;
+  const stop=(isMolten?[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')]:[...document.querySelectorAll('[class*=codicon-stop],[class*=debug-stop],[aria-label*=Stop],[aria-label*=stop],[aria-label*=Cancel],[title*=Stop]')]).filter(e=>e.offsetParent!==null).length;
   ${INPUT_PICKER_BODY}
   const input=pickInput();
   const inputText=String(input&&(input.innerText||input.textContent)||'').trim();
@@ -27158,8 +27362,9 @@ var EXPR_CLICK_SEND = `(function(){${INPUT_PICKER_BODY}
   sendButtons[0].click();return 'CLICKED';
 })()`;
 var EXPR_EXTRACT = `(function(){
-  const md=[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')]
-    .filter(e=>e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]'));
+  const isMolten=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const md=(isMolten?[...document.querySelectorAll('[data-testid="transcript"] [data-react-transcript-row-kind="assistantMarkdown"]')]:[...document.querySelectorAll('.markdown-root,.aichat-container [class*=markdown]')])
+    .filter(e=>isMolten?true:(e.offsetParent!==null&&!e.closest('.ui-model-picker__trigger,[class*=model-picker]')));
   const texts=md.map(m=>(m.innerText||'').trim()).filter(Boolean);
   return texts[texts.length-1]||'';
 })()`;
@@ -27203,10 +27408,42 @@ var STOP_COMPOSER_BODY = `
     return ({'check-circled':'completed','circle-slash':'cancelled',warning:'failed','needs-attention':'needs_attention'})[entry.icon]||null;
   };
 `;
+var MOLTEN_SIDEBAR_PROPS_BODY = `
+  const findMoltenSidebarProps=()=>{
+    const scan=el=>{
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      if(!key)return null;
+      let f=el[key];
+      for(let i=0;f&&i<80;i++,f=f.return){
+        const p=f.memoizedProps;
+        if(p&&Array.isArray(p.sections)&&'activeId' in p)return p;
+      }
+      return null;
+    };
+    for(const el of document.querySelectorAll('[data-sidebar-root],[data-sidebar-section],[data-sidebar-item-key]')){
+      const found=scan(el);if(found)return found;
+    }
+    for(const el of document.querySelectorAll('*')){
+      const found=scan(el);if(found)return found;
+    }
+    return null;
+  };`;
 function exprClickSelectedAgentStop(agentId) {
   const expected = JSON.stringify(String(agentId));
   return `(function(){
     ${REACT_ADAPTER_BODY}
+    ${MOLTEN_SIDEBAR_PROPS_BODY}
+    const moltenSidebar=findMoltenSidebarProps();
+    if(moltenSidebar){
+      const expectedRaw=String(${expected}).replace(/^local:/,'');
+      const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+      if(activeRaw!==expectedRaw)return JSON.stringify({clicked:false,state:'selected_agent_mismatch',selectedId:activeRaw?('local:'+activeRaw):null,selectedCount:1});
+      const stopButtons=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(b=>b.offsetParent!==null&&!b.disabled);
+      if(!stopButtons.length)return JSON.stringify({clicked:false,state:'composer_not_generating',selectedId:'local:'+activeRaw,status:'idle'});
+      if(stopButtons.length!==1)return JSON.stringify({clicked:false,state:'ambiguous_stop_controls',selectedId:'local:'+activeRaw,count:stopButtons.length});
+      stopButtons[0].click();
+      return JSON.stringify({clicked:true,state:'clicked',selectedId:'local:'+activeRaw,composerId:expectedRaw,control:'stop_generation'});
+    }
     const adapter=a;
     if(!adapter)return JSON.stringify({clicked:false,state:'adapter_unavailable'});
     const entries=adapter.entries();
@@ -27243,6 +27480,18 @@ function exprClickBoundComposerStop(agentId) {
   const expected = JSON.stringify(String(agentId));
   return `(function(){
     ${STOP_COMPOSER_BODY}
+    ${MOLTEN_SIDEBAR_PROPS_BODY}
+    const moltenSidebar=findMoltenSidebarProps();
+    if(moltenSidebar){
+      const expectedRaw=String(${expected}).replace(/^local:/,'');
+      const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+      if(activeRaw!==expectedRaw)return JSON.stringify({clicked:false,state:'composer_identity_mismatch',count:1});
+      const stopButtons=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(b=>b.offsetParent!==null&&!b.disabled);
+      if(!stopButtons.length)return JSON.stringify({clicked:false,state:'composer_not_generating',status:'idle',composerId:expectedRaw});
+      if(stopButtons.length!==1)return JSON.stringify({clicked:false,state:'ambiguous_stop_controls',count:stopButtons.length,composerId:expectedRaw});
+      stopButtons[0].click();
+      return JSON.stringify({clicked:true,state:'clicked',composerId:expectedRaw,control:'stop_generation'});
+    }
     const expectedComposerId=String(${expected}).replace(/^local:/,'');
     const {modern,composers}=findStopComposers(expectedComposerId);
     if(composers.length!==1){
@@ -27629,8 +27878,56 @@ var WORKSPACE_SECTION_BODY = String.raw`
     }
     return sections;
   };
+  const moltenSidebarProps=()=>{
+    const scan=el=>{
+      const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+      if(!key)return null;
+      let f=el[key];
+      for(let i=0;f&&i<80;i++,f=f.return){
+        const p=f.memoizedProps;
+        if(p&&Array.isArray(p.sections)&&'activeId' in p)return p;
+      }
+      return null;
+    };
+    for(const el of document.querySelectorAll('[data-sidebar-root],[data-sidebar-section],[data-sidebar-item-key]')){
+      const found=scan(el);if(found)return found;
+    }
+    for(const el of document.querySelectorAll('*')){
+      const found=scan(el);if(found)return found;
+    }
+    return null;
+  };
+  const inspectWorkspaceMolten=(wanted,molten)=>{
+    const sections=(molten.sections||[]).map(section=>{
+      const rawPath=(section.folder&&section.folder.path)||(typeof section.workspace==='string'?section.workspace:'');
+      const path=normalizeWorkspacePath(rawPath);
+      const dom=[...document.querySelectorAll('[data-sidebar-section]')].find(el=>el.getAttribute('data-sidebar-section')===section.id)||null;
+      let button=null;
+      if(dom){
+        button=[...dom.querySelectorAll('button,[role=button]')].find(b=>{
+          if(b.getAttribute('data-section-toggle')!==null)return false;
+          const aria=String(b.getAttribute('aria-label')||'').trim();
+          const text=String(b.innerText||'').trim().split('\n')[0].trim();
+          return /新建智能体|New (?:Agent|Chat)/i.test(aria)||/新建智能体|New (?:Agent|Chat)/i.test(text);
+        })||null;
+      }
+      return {head:String(section.label||''),id:String(section.id||''),path,metadata:section,button};
+    });
+    const available=sections.map(s=>({title:s.head,sectionId:s.id||null,projects:[{type:'workspace',workspaceId:s.id||null,path:s.path||null,remoteAuthority:null,repoUrls:[]}]}));
+    const fail=state=>({ok:false,state,wanted,available,
+      nextStep:'In Cursor Agents Window, add or open the exact local folder '+wanted+'. Ensure it has one registered local workspace creation target, then run cursor_init with that same path.'});
+    const matches=sections.filter(s=>s.path===wanted);
+    if(!matches.length)return {diagnostic:fail(sections.length?'workspace_registration_required':'workspace_identity_unavailable')};
+    if(matches.length!==1)return {diagnostic:fail('workspace_ambiguous')};
+    const section=matches[0];
+    if(!section.button)return {diagnostic:fail('workspace_new_agent_unavailable')};
+    const source={projects:[{type:'workspace',workspaceIdentifier:{id:section.id},remoteAuthority:null,repoUrls:[]}]};
+    return {section:Object.assign({},section,{source}),diagnostic:{ok:true,state:'workspace_ready',workspace:wanted,workspaceId:section.id,sectionId:section.id,environment:'local',identitySource:'molten_sidebar_section',workspaceSelectionRequired:false,repoUrls:[]}};
+  };
   const inspectWorkspace=projectPath=>{
     const wanted=normalizeWorkspacePath(projectPath);
+    const molten=moltenSidebarProps();
+    if(molten)return inspectWorkspaceMolten(wanted,molten);
     const sections=collectWorkspaceSections();
     const available=sections.map(s=>({
       title:s.head,sectionId:s.metadata&&s.metadata.id||null,
@@ -27668,7 +27965,8 @@ function exprCreateAgentForWorkspace(projectPath) {
     ${INPUT_PICKER_BODY}
     const result=inspectWorkspace(${JSON.stringify(String(projectPath || ""))});
     if(!result.diagnostic.ok)return JSON.stringify(result.diagnostic);
-    const previousAgentIds=[...new Set(inputCandidates().flatMap(inputAgentHeaders)
+    const moltenPrev=moltenSidebarProps();
+    const previousAgentIds=moltenPrev?[...new Set((moltenPrev.sections||[]).flatMap(section=>(section.agents||[]).map(agent=>String(workspaceScalar(agent&&agent.sessionId)||'')||String(workspaceScalar(agent&&agent.id)||''))).filter(Boolean))]:[...new Set(inputCandidates().flatMap(inputAgentHeaders)
       .map(header=>String(workspaceScalar(header.id)||'')).filter(Boolean))];
     result.section.button.click();
     return JSON.stringify({...result.diagnostic,state:'workspace_agent_creation_requested',previousAgentIds});
@@ -27932,6 +28230,28 @@ function exprInspectAgentWorkspace(projectPath, options = {}) {
     const excluded=new Set((options.excludedAgentIds||[]).map(rawId));
     const fail=(state,observed=null)=>({ok:false,state,wanted,observed,
       nextStep:'Inspect task sendState before retrying. Select the exact local workspace '+${JSON.stringify(String(projectPath || ""))}+' in Cursor and retry cursor_init when no task may still be running. The Agent must expose an existing local environment for that same path; do not substitute a repository alias, cloud target, or another worktree.'});
+    const moltenAgentSidebar=moltenSidebarProps();
+    if(moltenAgentSidebar){
+      const moltenInputs=inputCandidates();
+      const activeRaw=String(moltenAgentSidebar.activeId||'').replace(/^local:/,'');
+      let activeSection=null;
+      for(const section of (moltenAgentSidebar.sections||[])){
+        for(const agent of (section.agents||[])){
+          if(String(workspaceScalar(agent&&agent.sessionId)||'').replace(/^local:/,'')===activeRaw)activeSection=section;
+        }
+      }
+      const observed={agentId:'local:'+activeRaw,targetType:'existing',workspaceId:activeSection?String(activeSection.id||''):null,
+        path:activeSection?normalizeWorkspacePath((activeSection.folder&&activeSection.folder.path)||(typeof activeSection.workspace==='string'?activeSection.workspace:'')):null,
+        targetPath:null,locationType:'local'};
+      observed.targetPath=observed.path;
+      if(moltenInputs.length!==1)return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:moltenInputs.length,identitySource:'molten_sidebar_active_agent'}));
+      if(!activeRaw||!activeSection||excluded.has(activeRaw)||options.agentId&&activeRaw!==rawId(options.agentId)){
+        return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:moltenInputs.length,headerCount:(moltenAgentSidebar.sections||[]).reduce((n,section)=>n+((section.agents||[]).length),0),candidateAgentIds:activeRaw?[activeRaw]:[],identitySource:'molten_sidebar_active_agent',expectedAgentId:options.agentId||null,excludedAgentIdsMatched:activeRaw&&excluded.has(activeRaw)?[activeRaw]:[]}));
+      }
+      if(options.requireInputFocus&&!(document.activeElement===moltenInputs[0]||moltenInputs[0].contains(document.activeElement)))return JSON.stringify(fail('agent_input_focus_mismatch',observed));
+      if(!wanted||observed.path!==wanted)return JSON.stringify(fail('agent_workspace_mismatch',observed));
+      return JSON.stringify(Object.assign({ok:true,state:'agent_workspace_verified',workspace:wanted,environment:'local',identitySource:'molten_sidebar_active_agent'},observed));
+    }
     const inputs=inputCandidates();
     if(inputs.length!==1)return JSON.stringify(fail('agent_workspace_identity_unavailable',{inputCount:inputs.length}));
     const headers=inputAgentHeaders(inputs[0]);
@@ -28066,7 +28386,61 @@ var REACT_ADAPTER_BODY = `
     found.sectionIdByAgentId=sectionIdByAgentId;
     return found;
   };
+  ${MOLTEN_SIDEBAR_PROPS_BODY}
+  const findMoltenAdapter=()=>{
+    const props=findMoltenSidebarProps();
+    if(!props)return null;
+    const activeRaw=String(readScalar(props.activeId)||'').replace(/^local:/,'');
+    return {
+      kind:'agents_v2',
+      entries:()=>{
+        const out=[];const seen=new Set();
+        for(const section of (props.sections||[])){
+          for(const agent of (section.agents||[])){
+            const raw=String(readScalar(agent&&agent.sessionId)||'').replace(/^local:/,'');
+            const id=raw?'local:'+raw:'';
+            if(!id||seen.has(id))continue;
+            seen.add(id);
+            const status=String(readScalar(agent&&agent.status)||'').toLowerCase();
+            const failed=readScalar(agent&&agent.failed)===true;
+            let icon=status;let spinner=false;
+            if(/running|in_progress|generating|working|busy/.test(status)){icon='loading';spinner=true;}
+            else if(/failed|error/.test(status)||failed)icon='warning';
+            else if(/needs_attention/.test(status))icon='needs-attention';
+            else if(/cancel/.test(status))icon='circle-slash';
+            else if(/idle|done|completed|finished/.test(status))icon='check-circled';
+            else icon=icon||'draft';
+            const label=String(readScalar(agent&&agent.title)||'');
+            out.push({id,label,searchText:label,
+              timestamp:Number(readScalar(agent&&agent.updatedAtMs)||readScalar(agent&&agent.createdAtMs)||0)||0,
+              isSelected:raw===activeRaw,showSpinner:spinner,icon,
+              workspaceId:String(readScalar(section&&section.id)||''),
+              workspaceLabel:String(readScalar(section&&section.label)||''),
+              durable:true});
+          }
+        }
+        return out;
+      },
+      open:async id=>{
+        const raw=String(id||'').replace(/^local:/,'');
+        const row=[...document.querySelectorAll('[data-perf-id="glass-sidebar-agent-row"]')].find(node=>{
+          const li=node.closest('[data-sidebar-item-key]');
+          return li&&String(li.getAttribute('data-sidebar-item-key'))===raw&&node.offsetParent!==null;
+        });
+        if(!row)return false;
+        row.click();
+        for(let i=0;i<25;i++){
+          await new Promise(r=>setTimeout(r,100));
+          const p=findMoltenSidebarProps();
+          if(p&&String(readScalar(p.activeId)||'').replace(/^local:/,'')===raw)return true;
+        }
+        return false;
+      }
+    };
+  };
   const findAdapter=()=>{
+    const molten=findMoltenAdapter();
+    if(molten)return molten;
     const v2=findV2Props();
     if(v2.length){
       return {
@@ -28152,6 +28526,23 @@ var REACT_ADAPTER_BODY = `
   const a=findAdapter();`;
 var EXPR_VISIBLE_COMPOSER = `(function(){
   ${STOP_COMPOSER_BODY}
+  ${MOLTEN_SIDEBAR_PROPS_BODY}
+  const moltenSidebar=findMoltenSidebarProps();
+  if(moltenSidebar){
+    const activeRaw=String(moltenSidebar.activeId||'').replace(/^local:/,'');
+    let status='idle';
+    for(const section of (moltenSidebar.sections||[])){
+      for(const agent of (section.agents||[])){
+        if(String(agent&&agent.sessionId||'').replace(/^local:/,'')===activeRaw){
+          status=/run|progress|generat|work/i.test(String(agent.status||''))?'generating':String(agent.status||'idle');
+        }
+      }
+    }
+    const stopCount=[...document.querySelectorAll('button[data-perf-id="glass-composer-stop"]')].filter(e=>e.offsetParent!==null).length;
+    if(stopCount>0)status='generating';
+    if(!activeRaw)return JSON.stringify({ok:false,state:'composer_missing',count:0});
+    return JSON.stringify({ok:true,id:'local:'+activeRaw,composerId:activeRaw,status});
+  }
   const {modern,composers}=findStopComposers(null);
   if(composers.length!==1){
     return JSON.stringify({ok:false,state:composers.length?'ambiguous_composers':'composer_missing',count:composers.length});
@@ -28177,7 +28568,8 @@ var EXPR_PAGE_CAPABILITIES = `(function(){${INPUT_PICKER_BODY}
     node.getAttribute('aria-label')||node.getAttribute('title'))||node.innerText||node.textContent)||'').replace(/\\s+/g,' ').trim();
   const input=pickInput();
   const inputCandidateCount=[...document.querySelectorAll(${JSON.stringify(CURSOR_INPUT_SELECTOR)})].filter(visible).length;
-  const hasV2Sidebar=!!document.querySelector('.glass-sidebar-agent-list-container');
+  const hasMoltenSidebar=!!document.querySelector('[data-sidebar-root][data-component="workspace-sidebar"],[data-sidebar-section]');
+  const hasV2Sidebar=!!document.querySelector('.glass-sidebar-agent-list-container')||hasMoltenSidebar;
   const hasLegacyInput=!!document.querySelector('.aislash-editor-input');
   const hasLegacyHistory=!!document.querySelector('.compact-agent-history-react-menu-label')||
     [...document.querySelectorAll('button,[role=button],a.action-label,.codicon')].some(e=>/Show Chat History|Chat History|Agent History/i.test((e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'')));
@@ -28199,13 +28591,13 @@ var EXPR_PAGE_CAPABILITIES = `(function(){${INPUT_PICKER_BODY}
   const signInPattern=/(?:sign|log)\\s*in(?:\\s+to\\s+cursor)?|authenticate(?:\\s+cursor)?|continue with (?:google|github|email|sso)|\u767B\u5F55|\u767B\u5165/i;
   const signInControlVisible=authControls.some(node=>signInPattern.test(label(node)));
   const signInVisible=authControls.some(node=>signInPattern.test(label(node))&&!node.closest(configurationSelector));
-  const composerCount=[...document.querySelectorAll('.composer-bar[data-composer-id],.composer-bar,.ui-prompt-input-root')].filter(visible).length;
-  const agentSurfaceVisible=composerCount>0||[...document.querySelectorAll('.glass-sidebar-agent-list-container,.compact-agent-history-react-menu-label,.aichat-container')].some(visible)||authControls.some(node=>/(?:New (?:Agent|Chat)|(?:Chat|Agent) History)/i.test(label(node)));
+  const composerCount=[...document.querySelectorAll('.composer-bar[data-composer-id],.composer-bar,.ui-prompt-input-root,[data-composer-box]')].filter(visible).length;
+  const agentSurfaceVisible=composerCount>0||[...document.querySelectorAll('.glass-sidebar-agent-list-container,.compact-agent-history-react-menu-label,.aichat-container,[data-sidebar-root][data-component="workspace-sidebar"]')].some(visible)||authControls.some(node=>/(?:New (?:Agent|Chat)|(?:Chat|Agent) History)/i.test(label(node)));
   const uiFlavor=hasV2Sidebar||(input&&input.classList&&input.classList.contains('ui-prompt-input-editor__input'))?'agents_v2':hasLegacyInput?'legacy':'unknown';
   return JSON.stringify({
     hasWritableInput:!!input,inputCandidateCount,uiFlavor,
     agentAdapterKind:hasV2Sidebar?'agents_v2':hasLegacyHistory?'legacy':'none',
-    hasComposer:!!document.querySelector('.composer-bar[data-composer-id]'),
+    hasComposer:!!document.querySelector('.composer-bar[data-composer-id]')||!!document.querySelector('[data-composer-box]'),
     modalVisible:!!dialog,modalLabel:dialogLabel,
     settingsOrCustomizeVisible,signInControlVisible,signInVisible,agentSurfaceVisible,composerCount,
     visibilityState:String(document.visibilityState||'unknown'),
@@ -29713,7 +30105,7 @@ var CursorBridge = class {
     const readOnly = options.readOnly === true;
     const requestedTimeoutMs = Number(options.timeoutMs ?? 6e5);
     if (!Number.isFinite(requestedTimeoutMs)) throw new Error("timeout_ms must be finite");
-    const timeoutMs = Math.max(3e4, Math.min(9e5, requestedTimeoutMs));
+    const timeoutMs = Math.max(3e4, Math.min(144e5, requestedTimeoutMs));
     const allowedPaths = Array.isArray(options.allowedPaths) ? options.allowedPaths.map((x) => String(x).trim()).filter(Boolean) : [];
     if (readOnly && allowedPaths.length > 0) {
       throw new Error("read_only=true cannot be combined with allowed_paths because a read-only task cannot declare a write scope");
@@ -31168,10 +31560,43 @@ var CursorBridge = class {
   async _ensureChatPanel(c) {
     const snapshot = await this._readChatPanelDiagnostic(c);
     if (snapshot.modalVisible !== true && snapshot.hasWritableInput === true) return snapshot;
+    if (isClipboardToastFalseModal(snapshot)) {
+      const retried = await this._dismissClipboardToastFalseModal(c, snapshot);
+      if (retried.modalVisible !== true && retried.hasWritableInput === true) return retried;
+      throw createChatPanelUnavailableError(retried);
+    }
     throw createChatPanelUnavailableError(snapshot);
+  }
+  // fork: 右上角 VS Code 通知 toast（class 含 monaco-list-row、带 role="dialog"）会被弹窗检测误判成阻塞对话框，
+  // 例如 "Message copied to clipboard"。只对这种假阳性发一次 Escape 清掉通知，再探测一次；不循环，每个 CDP 连接只发一次。
+  async _dismissClipboardToastFalseModal(c, snapshot) {
+    const modalLabel = snapshot && snapshot.modalLabel ? String(snapshot.modalLabel) : "";
+    const alreadySent = !!(c && c.__clipboardToastEscapeSent);
+    console.error(`\u3010\u81EA\u52A8\u6E05\u9664\u526A\u8D34\u677F\u590D\u5236\u63D0\u793A\u5047\u5F39\u7A97\u3011\u89E6\u53D1\u539F\u56E0 modalLabel=${JSON.stringify(modalLabel)} \u672C\u6B21\u6295\u9012\u6B64\u524D\u662F\u5426\u5DF2\u53D1\u8FC7Escape=${alreadySent}`);
+    if (alreadySent) {
+      console.error("\u3010\u81EA\u52A8\u6E05\u9664\u526A\u8D34\u677F\u590D\u5236\u63D0\u793A\u5047\u5F39\u7A97\u3011\u662F\u5426\u53D1\u51FA Escape=\u5426\uFF08\u4E00\u6B21\u6027\u89C4\u5219\uFF1A\u540C\u4E00\u6B21\u6295\u9012\u4E0D\u91CD\u53D1\uFF09");
+    } else {
+      try {
+        await chord(c, 0, "Escape", "Escape", 27);
+        if (c) c.__clipboardToastEscapeSent = true;
+        console.error("\u3010\u81EA\u52A8\u6E05\u9664\u526A\u8D34\u677F\u590D\u5236\u63D0\u793A\u5047\u5F39\u7A97\u3011\u662F\u5426\u53D1\u51FA Escape=\u662F\uFF08modifiers=0 key=Escape vk=27\uFF09");
+      } catch (error3) {
+        console.error(`\u3010\u81EA\u52A8\u6E05\u9664\u526A\u8D34\u677F\u590D\u5236\u63D0\u793A\u5047\u5F39\u7A97\u3011\u662F\u5426\u53D1\u51FA Escape=\u5426\uFF08\u53D1\u9001\u5931\u8D25: ${error3 instanceof Error ? error3.message : String(error3)}\uFF09`);
+      }
+    }
+    await sleep2(800);
+    const retried = await this._readChatPanelDiagnostic(c);
+    const usable = retried.modalVisible !== true && retried.hasWritableInput === true;
+    console.error(`\u3010\u81EA\u52A8\u6E05\u9664\u526A\u8D34\u677F\u590D\u5236\u63D0\u793A\u5047\u5F39\u7A97\u3011\u91CD\u8BD5\u540E modalVisible=${retried.modalVisible === true} hasWritableInput=${retried.hasWritableInput === true} \u6700\u7EC8\u5224\u5B9A=${usable ? "\u7EE7\u7EED" : "\u629B\u9519"}`);
+    return { ...retried, toastAutoDismissed: true };
   }
   async _throwChatPanelUnavailableAfterNoInput(c) {
     const snapshot = await this._readChatPanelDiagnostic(c);
+    if (isClipboardToastFalseModal(snapshot)) {
+      const retried = await this._dismissClipboardToastFalseModal(c, snapshot);
+      if (retried.modalVisible !== true && retried.hasWritableInput === true) return;
+      throw createChatPanelUnavailableError({ ...retried, inputStateChanged: retried.hasWritableInput === true });
+    }
     throw createChatPanelUnavailableError({
       ...snapshot,
       inputStateChanged: snapshot.hasWritableInput === true
@@ -32961,7 +33386,7 @@ function buildToolDefinitions(bridgeInstance) {
           background: { type: "boolean", default: true, description: "When true, return the task ID immediately. When false, wait for the task to finish or need attention." },
           execution: { type: "string", enum: ["fifo", "parallel_agent"], default: "fifo", description: "fifo is the first-in, first-out serial queue and runs one task at a time in a clean chat. parallel_agent creates a separate top-level Cursor Agent." },
           read_only: { type: "boolean", default: false, description: "Set true when Cursor must not change the workspace." },
-          timeout_ms: { type: "integer", minimum: 3e4, maximum: 9e5, default: 6e5, description: "One monitoring budget after submission, shared by FIFO and automatic Agent recovery. Default 10 minutes, maximum 15 minutes; task status reports requested and effective budgets. Expiry probes the bound Agent once for completion; it does not cancel or resend work. Explicit reap may start a new budget for a still-running bound Agent, including FIFO." },
+          timeout_ms: { type: "integer", minimum: 3e4, maximum: 144e5, default: 144e5, description: "One monitoring budget after submission, shared by FIFO and automatic Agent recovery. Default 4 hours, maximum 4 hours; task status reports requested and effective budgets. Expiry probes the bound Agent once for completion; it does not cancel or resend work. Explicit reap may start a new budget for a still-running bound Agent, including FIFO." },
           allowed_paths: { type: "array", items: { type: "string" }, description: "Workspace-relative paths Cursor may write. Parallel write tasks require non-overlapping paths. This declaration is not a filesystem sandbox." },
           completion_contract: { type: "string", description: "Optional acceptance checks or a required final-report format." },
           session_mode: { type: "string", enum: [...CURSOR_SESSION_MODES], default: "isolated", description: "isolated preserves the current clean-task behavior. create starts an update-safe persistent session. continue sends one new turn to the exact session_id." },
