@@ -3,7 +3,8 @@
 // 用法：npm install && npm run build
 import { build } from 'esbuild';
 
-const external = ['bufferutil', 'utf-8-validate'];
+// @cursor/sdk ships native binaries and is installed next to dist, never bundled.
+const external = ['bufferutil', 'utf-8-validate', '@cursor/sdk'];
 const banner = {
   js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
 };

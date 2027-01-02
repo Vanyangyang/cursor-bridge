@@ -4,6 +4,12 @@ All notable changes to Cursor Bridge are documented here.
 
 The project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Optional SDK source:** `CURSOR_BRIDGE_DO_SOURCE=sdk` runs `cursor_do` and `cursor_context_engine` through the official `@cursor/sdk`, for Cursor desktop builds that refuse the debugging port. Off by default; see [docs/sdk-source.md](./docs/sdk-source.md).
+
 ## [7.0.0] - 2026-11-15
 
 **Primary route shift:** **CCE CLI (`cli`)** is now the primary maintenance route and the default CCE source on fresh installations (existing saved `cce-source.json` preferences are preserved intact). **Grok Build Supervisor** enters maintenance-only status (kept in the repository and packaged intact, deprioritized from Cursor Bridge's main headline and Quick Start).

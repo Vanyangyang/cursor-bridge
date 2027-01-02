@@ -137,6 +137,8 @@ Codex 请重启并新建任务；Claude Code 请重启或执行 `/reload-plugins
 
 调用 `cursor_context_engine` / `cursor_do` 时建议传入 `workspace_path`（遇 `WORKSPACE_CONFIRMATION_REQUIRED` / `WORKSPACE_INITIALIZATION_REQUIRED` / `WORKSPACE_MISMATCH` 先确认空闲再跑 `cursor_init`）。Cursor 本身不是系统级沙箱，ACP 启用 Ask 只读约束后仍建议在本地核验关键引用。
 
+**可选 SDK 来源：** 如果当前 Cursor 桌面版拒绝调试端口，可设置 `CURSOR_BRIDGE_DO_SOURCE=sdk`，通过官方 `@cursor/sdk` 运行这些工具，无需桌面应用（[设置与限制](./docs/sdk-source.md)）。
+
 <a id="windows-update-migration"></a>
 
 ## 更新 Cursor Bridge

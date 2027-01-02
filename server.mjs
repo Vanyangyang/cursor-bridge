@@ -25,6 +25,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { basename, dirname, join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { makeClient as createCdpClient } from './cdp-client.mjs';
+import { Writable } from 'node:stream';
 import http from 'http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -68,6 +69,7 @@ import { inspectCursorCli, readCursorCliIdentity, runCursorCli, verifyCursorCliM
 import { CursorCliAcpManager } from './cursor-cli-acp.mjs';
 import { localProviderSummary } from './cursor-cli-provider-config.mjs';
 import { resolveCliWorkspace } from './cursor-cli-workspace.mjs';
+import { CursorSdkRunner, resolveDoSource } from './cursor-sdk-runner.mjs';
 import { defaultLifecycleDir, ensureLifecycleDir } from './lifecycle-paths.mjs';
 
 const PLUGIN_VERSION = '7.0.0';
@@ -6769,14 +6771,23 @@ function toolErrorResult(error) {
   return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
 }
 
+// Opt-in: CURSOR_BRIDGE_DO_SOURCE=sdk runs every tool through Cursor's official SDK. The default (ide) is unchanged.
+const sdkRunner = resolveDoSource() === 'sdk'
+  ? new CursorSdkRunner({
+    buildSearchPrompt: (query, context) => buildContextEnginePrompt(query, normalizeRequestContext(context)),
+    normalizeSearch: normalizeCceSearchResult,
+  })
+  : null;
+
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: buildToolDefinitions(bridge),
+  tools: sdkRunner ? sdkRunner.tools() : buildToolDefinitions(bridge),
 }));
 
-server.onclose = () => { void bridge.shutdownCli(); };
+server.onclose = () => { void sdkRunner?.shutdown(); void bridge.shutdownCli(); };
 
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const { name, arguments: args } = request.params;
+  if (sdkRunner) return sdkRunner.call(name, args);
   try {
     if (name === 'cursor_init') {
       const result = await bridge.initializeWorkspace(String(args && args.path || ''), { signal: extra?.signal });
@@ -6914,6 +6925,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 });
 
 async function main() {
+  if (sdkRunner) {
+    // The SDK logs to stdout, which carries the MCP protocol. Keep the real stream for MCP only.
+    const write = process.stdout.write.bind(process.stdout);
+    process.stdout.write = process.stderr.write.bind(process.stderr);
+    const stdout = new Writable({ write: (chunk, _encoding, done) => { write(chunk, done); } });
+    await server.connect(new StdioServerTransport(process.stdin, stdout));
+    console.error('cursor-bridge connected (source: sdk).');
+    return;
+  }
   console.error('🚀 Starting cursor-bridge (direct CDP on port ' + CDP_PORT + ')...');
   const releasedCwd = releaseAdapterWorkingDirectory();
     console.error(`🔓 MCP working directory released from the plugin cache: ${releasedCwd}`);
@@ -6950,7 +6970,7 @@ if (isMain) {
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    void bridge.shutdownCli().finally(() => process.exit(0));
+    void Promise.allSettled([sdkRunner?.shutdown(), bridge.shutdownCli()]).finally(() => process.exit(0));
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
