@@ -137,6 +137,8 @@ First-class live-tested clients are **Codex**, **Claude Code**, **Grok Build**, 
 
 Pass `workspace_path` when known (on `WORKSPACE_CONFIRMATION_REQUIRED` / `WORKSPACE_INITIALIZATION_REQUIRED` / `WORKSPACE_MISMATCH`, check idle status and run `cursor_init`). Cursor is an Agent, not an OS sandbox—ACP enforces Ask mode, and callers should still verify returned citations locally.
 
+**Optional SDK source:** if your Cursor desktop build refuses the debugging port, `CURSOR_BRIDGE_DO_SOURCE=sdk` runs the tools through the official `@cursor/sdk` without the desktop app ([setup and limits](./docs/sdk-source.md)).
+
 <a id="windows-update-migration"></a>
 
 ## Update Cursor Bridge
